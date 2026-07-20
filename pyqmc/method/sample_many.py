@@ -1,16 +1,3 @@
-# MIT License
-#
-# Copyright (c) 2019-2024 The PyQMC Developers
-#
-# Permission is hereby granted, free of charge, to any person obtaining a copy
-# of this software and associated documentation files (the "Software"), to deal
-# in the Software without restriction, including without limitation the rights
-# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-# copies of the Software, and to permit persons to whom the Software is
-# furnished to do so, subject to the following conditions:
-#
-# The above copyright notice and this permission notice shall be included in all
-# copies or substantial portions of the Software.
 
 import numpy as np
 import pyqmc.method.mc as mc
@@ -22,9 +9,7 @@ import h5py
 
 
 def run_vmc_many(wfs, configs, energy, nreps=1, **kwargs):
-    # data gets saved at the end of each rep
-    for i in range(nreps):
-        sample_overlap(wfs, configs, energy, **kwargs)
+    pass
 
 
 def hdf_save(hdf_file, weighted, unweighted, attr, configs):
@@ -94,8 +79,6 @@ def sample_overlap_worker(wfs, configs, tstep, nsteps, nblocks, energy):
         weighted.append(w)
         unweighted.append(u)
 
-    # here we modify the data so that weighted and unweighted are dictionaries of arrays
-    # Access as weighted[quantity][block, ...]
     weighted = invert_list_of_dicts(weighted)
     unweighted = invert_list_of_dicts(unweighted)
     return weighted, unweighted, configs
@@ -110,14 +93,12 @@ def sample_overlap_block(wfs, configs, tstep, nsteps, energy):
 
     for n in range(nsteps):
         for e in range(nelec):  # a sweep
-            # Propose move
             grads = [np.real(wf.gradient(e, configs.electron(e)).T) for wf in wfs]
             grad = mc.limdrift(np.mean(grads, axis=0))
             gauss = np.random.normal(scale=np.sqrt(tstep), size=(nconf, 3))
             newcoorde = configs.configs[:, e, :] + gauss + grad * tstep
             newcoorde = configs.make_irreducible(e, newcoorde)
 
-            # Compute reverse move
             grads, vals, saved_values = list(
                 zip(*[wf.gradient_value(e, newcoorde) for wf in wfs])
             )
@@ -126,7 +107,6 @@ def sample_overlap_block(wfs, configs, tstep, nsteps, energy):
             forward = np.sum(gauss**2, axis=1)
             backward = np.sum((gauss + tstep * (grad + new_grad)) ** 2, axis=1)
 
-            # Acceptance
             t_prob = np.exp(1 / (2 * tstep) * (forward - backward))
             wf_ratios = np.abs(vals) ** 2
             log_values = np.real(np.array([wf.value()[1] for wf in wfs]))
@@ -134,9 +114,7 @@ def sample_overlap_block(wfs, configs, tstep, nsteps, energy):
 
             ratio = t_prob * np.sum(wf_ratios * weights, axis=0) / weights.sum(axis=0)
             accept = ratio > np.random.rand(nconf)
-            # block_avg["acceptance"][n] += accept.mean() / nelec
 
-            # Update wave function
             configs.move(e, newcoorde, accept)
             for wf, saved in zip(wfs, saved_values):
                 wf.updateinternals(
@@ -147,7 +125,6 @@ def sample_overlap_block(wfs, configs, tstep, nsteps, energy):
         unweighted_dat = {}
         unweighted_dat["overlap"] = np.mean(weights, axis=-1)
         rolling_average(unweighted_block, unweighted_dat, nsteps)
-        # Collect rolling average
         if energy is not None:
             weighted_dat = energy.avg(configs, wfs, weights)
             rolling_average(weighted_block, weighted_dat, nsteps)
@@ -202,22 +179,4 @@ def sample_overlap(
 
 
 def normalize(weighted, unweighted):
-    """
-    (more or less) correctly average the output from sample_overlap
-    Returns the average and error as dictionaries.
-
-    TODO: use a more accurate formula for weighted uncertainties
-    """
-    avg = {}
-    error = {}
-    for k, it in unweighted.items():
-        avg[k] = np.mean(it, axis=0)
-        error[k] = scipy.stats.sem(it, axis=0)
-
-    N = np.abs(avg["overlap"].diagonal())
-    Nij = np.sqrt(np.outer(N, N))
-
-    for k, it in weighted.items():
-        avg[k] = np.mean(it, axis=0) / Nij
-        error[k] = scipy.stats.sem(it, axis=0) / Nij
-    return avg, error
+    pass

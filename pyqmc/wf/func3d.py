@@ -1,16 +1,3 @@
-# MIT License
-#
-# Copyright (c) 2019-2024 The PyQMC Developers
-#
-# Permission is hereby granted, free of charge, to any person obtaining a copy
-# of this software and associated documentation files (the "Software"), to deal
-# in the Software without restriction, including without limitation the rights
-# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-# copies of the Software, and to permit persons to whom the Software is
-# furnished to do so, subject to the following conditions:
-#
-# The above copyright notice and this permission notice shall be included in all
-# copies or substantial portions of the Software.
 
 import numpy as np
 import pyqmc.gpu as gpu
@@ -49,14 +36,6 @@ def polypadegradlap(r, beta, rcut):
 
 
 class PolyPadeFunction:
-    r"""
-
-    .. math:: b(r) = \frac{1-p(z)}{1+\beta p(z)}, \quad z = r/r_{\rm cut}
-
-    where :math:`p(z) = 6z^2 - 8z^3 + 3z^4`
-
-    This function is positive at small r, and is zero for :math:`r \ge r_{\rm cut}`.
-    """
 
     def __init__(self, beta, rcut):
         self.parameters = {
@@ -90,7 +69,6 @@ class PolyPadeFunction:
         :returns: parameter gradient {'rcut': :math:`\frac{\partial b}{\partial r_{\rm cut}}`, 'beta': :math:`\frac{\partial b}{\partial \beta}`}
         :rtype: dictionary
         """
-        #mask = r >= self.parameters["rcut"]
         z = r / self.parameters["rcut"]
         z1 = z - 1
         z12 = z1 * z1
@@ -102,21 +80,11 @@ class PolyPadeFunction:
         dbdp = -(1 + beta) * obp * obp
         derivrcut = dbdp * dpdz * (-z / self.parameters["rcut"])
         derivbeta = -p * (1 - p) * obp * obp
-        #derivrcut[mask] = 0.0
-        #derivbeta[mask] = 0.0
         pderiv = {"rcut": derivrcut, "beta": derivbeta}
         return pderiv
 
 
 class CutoffCuspFunction:
-    r"""
-    .. math:: b(r) = -\frac{p(r/r_{\rm cut})}{1+\gamma*p(r/r_{\rm cut})} + \frac{1}{3+\gamma}
-
-    where
-    :math:`p(y) = y - y^2 + y^3/3`
-
-    This function is positive at small r, and is zero for :math:`r \ge r_{\rm cut}`.
-    """
 
     def __init__(self, gamma, rcut):
         self.parameters = {"gamma": gamma, "rcut": rcut}
@@ -191,7 +159,6 @@ class CutoffCuspFunction:
         """
         rcut = self.parameters["rcut"]
         gamma = self.parameters["gamma"]
-        #mask = r > rcut
         y = r / rcut
         y1 = y - 1
 
@@ -203,86 +170,29 @@ class CutoffCuspFunction:
 
         dfdrcut = y * a * ogb * ogb + val
         dfdgamma = ((b * ogb) ** 2 - 1 / (3 + gamma) ** 2) * rcut
-        #dfdrcut[mask] = 0.0
-        #dfdgamma[mask] = 0.0
         func = {"rcut": dfdrcut, "gamma": dfdgamma}
 
         return func
 
 
 def test_func3d_gradient(bf, delta=1e-5):
-    rvec = gpu.cp.asarray(np.random.randn(150, 5, 10, 3))  # Internal indices irrelevant
-    r = np.linalg.norm(rvec, axis=-1)
-    grad = bf.gradient(rvec, r)
-    numeric = gpu.cp.zeros(grad.shape)
-    for d in range(3):
-        pos = rvec.copy()
-        pos[..., d] += delta
-        plusval = bf.value(pos, np.linalg.norm(pos, axis=-1))
-        pos[..., d] -= 2 * delta
-        minuval = bf.value(pos, np.linalg.norm(pos, axis=-1))
-        numeric[..., d] = (plusval - minuval) / (2 * delta)
-    maxerror = np.max(np.abs(grad - numeric))
-    return gpu.asnumpy(maxerror)
+    pass
 
 
 def test_func3d_laplacian(bf, delta=1e-5):
-    rvec = gpu.cp.asarray(np.random.randn(150, 5, 10, 3))  # Internal indices irrelevant
-    r = np.linalg.norm(rvec, axis=-1)
-    lap = bf.laplacian(rvec, r)
-    numeric = gpu.cp.zeros(lap.shape)
-    for d in range(3):
-        pos = rvec.copy()
-        pos[..., d] += delta
-        r = np.linalg.norm(pos, axis=-1)
-        plusval = bf.gradient(pos, r)[..., d]
-        pos[..., d] -= 2 * delta
-        r = np.linalg.norm(pos, axis=-1)
-        minuval = bf.gradient(pos, r)[..., d]
-        numeric[...] += (plusval - minuval) / (2 * delta)
-    maxerror = np.max(np.abs(lap - numeric))
-    return gpu.asnumpy(maxerror)
+    pass
 
 
 def test_func3d_gradient_laplacian(bf):
-    rvec = gpu.cp.asarray(np.random.randn(150, 10, 3))
-    r = np.linalg.norm(rvec, axis=-1)
-    grad = bf.gradient(rvec, r)
-    lap = bf.laplacian(rvec, r)
-    andgrad, andlap = bf.gradient_laplacian(rvec, r)
-    graderr = np.amax(np.abs(grad - andgrad))
-    laperr = np.amax(np.abs(lap - andlap))
-    return {"grad": graderr, "lap": laperr}
+    pass
 
 
 def test_func3d_gradient_value(bf):
-    rvec = gpu.cp.asarray(np.random.randn(150, 10, 3))
-    r = np.linalg.norm(rvec, axis=-1)
-    grad = bf.gradient(rvec, r)
-    val = bf.value(rvec, r)
-    andgrad, andval = bf.gradient_value(rvec, r)
-    graderr = np.linalg.norm((grad - andgrad))
-    valerr = np.linalg.norm((val - andval))
-    return {"grad": graderr, "val": valerr}
+    pass
 
 
 def test_func3d_pgradient(bf, delta=1e-5):
-    rvec = gpu.cp.asarray(np.random.randn(150, 10, 3))
-    r = np.linalg.norm(rvec, axis=-1)
-    pgrad = bf.pgradient(rvec, r)
-    numeric = {k: gpu.cp.zeros(v.shape) for k, v in pgrad.items()}
-    maxerror = {k: np.zeros(v.shape) for k, v in pgrad.items()}
-    for k in pgrad.keys():
-        bf.parameters[k] += delta
-        plusval = bf.value(rvec, r)
-        bf.parameters[k] -= 2 * delta
-        minuval = bf.value(rvec, r)
-        bf.parameters[k] += delta
-        numeric[k] = (plusval - minuval) / (2 * delta)
-        maxerror[k] = gpu.asnumpy(np.max(np.abs(pgrad[k] - numeric[k])))
-        if maxerror[k] > 1e-5:
-            print(k, "\n", pgrad[k] - numeric[k])
-    return maxerror
+    pass
 
 
 
@@ -298,7 +208,6 @@ class CutoffFunc3dEvaluator:
         return self.nbas
 
     def value(self, d, r):
-        #r = np.linalg.norm(d)
         select = r < self.rcut
         out = gpu.cp.zeros((self.nbas, *r.shape))
         rselect = r[select]

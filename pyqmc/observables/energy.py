@@ -1,16 +1,3 @@
-# MIT License
-#
-# Copyright (c) 2019-2024 The PyQMC Developers
-#
-# Permission is hereby granted, free of charge, to any person obtaining a copy
-# of this software and associated documentation files (the "Software"), to deal
-# in the Software without restriction, including without limitation the rights
-# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-# copies of the Software, and to permit persons to whom the Software is
-# furnished to do so, subject to the following conditions:
-#
-# The above copyright notice and this permission notice shall be included in all
-# copies or substantial portions of the Software.
 
 import numpy as np
 import pyqmc.configurations.distance as distance
@@ -45,13 +32,7 @@ def ei_energy(mol, configs):
 
 
 def ii_energy(mol):
-    d = distance.RawDistance()
-    rij, ij = d.dist_matrix(mol.atom_coords()[np.newaxis, :, :])
-    if len(ij) == 0:
-        return np.array([0.0])
-    rij = np.linalg.norm(rij, axis=2)[0, :]
-    c = mol.atom_charges()
-    return sum(c[i] * c[j] / r for (i, j), r in zip(ij, rij))
+    pass
 
 
 def kinetic(configs, wf):

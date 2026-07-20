@@ -1,16 +1,3 @@
-# MIT License
-#
-# Copyright (c) 2019-2024 The PyQMC Developers
-#
-# Permission is hereby granted, free of charge, to any person obtaining a copy
-# of this software and associated documentation files (the "Software"), to deal
-# in the Software without restriction, including without limitation the rights
-# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-# copies of the Software, and to permit persons to whom the Software is
-# furnished to do so, subject to the following conditions:
-#
-# The above copyright notice and this permission notice shall be included in all
-# copies or substantial portions of the Software.
 
 import numpy as np
 import copy
@@ -47,34 +34,22 @@ class ECPAccumulator:
         :returns: dictionary ECP values
         """
         ecp_val = np.zeros(configs.configs.shape[0], dtype=wf.dtype)
-        # gather energies and distances
 
         for e in range(configs.configs.shape[1]):
             start_time = time.perf_counter()
             atomic_info = gather_atomic(self._atomic_coordinates, configs, e)
-            #print("e, atomic_info", e, atomic_info)
             midmidtime = time.perf_counter()
             move_info = self._vl_evaluator(atomic_info)
-            #print("move_info", move_info)
-            # get the electronic coordinates by moving the electron to the atom and then to the integration point
-            # this gives us PBCs correctly
             epos_rot = (configs.configs[:, e, :] - atomic_info.r_ea_vec)[:, np.newaxis] + move_info.r_ea_i
             epos = configs.make_irreducible(e, epos_rot, move_info.mask)
             mid_time = time.perf_counter()
             if move_info.mask.sum() == 0:
                 continue
-            # evaluate the wave function ratio
             ratio = wf.testvalue(e, epos, move_info.mask)[0]
             ratio_time = time.perf_counter()
-            #print("ratio time", ratio_time - mid_time, "move_info time", mid_time - midmidtime, "atomic_info time", midmidtime - start_time)
-            # compute the ECP value
-            # n: nconf, a: aip, l: angular momentum channel
-            #print(ratio.shape, move_info.P_l.shape, move_info.v_l.shape)
             ecp_val[move_info.mask] += np.einsum("na,nal, nl->n", ratio, move_info.P_l[move_info.mask], move_info.v_l[move_info.mask])
             ecp_val += move_info.v_l[:, -1]  # local part
 
-        # collect which ratios to evaluate
-        # sum and return 
         return ecp_val
 
 
@@ -86,7 +61,6 @@ class ECPAccumulator:
         move_info = self._vl_evaluator(atomic_info)
         epos_rot = (configs.configs[:, e, :] - atomic_info.r_ea_vec)[:, np.newaxis] + move_info.r_ea_i
         epos = configs.make_irreducible(e, epos_rot, move_info.mask)
-        # evaluate the wave function ratio
         ratio = np.zeros((configs.configs.shape[0], self.naip))
         ratio[move_info.mask,:] = wf.testvalue(e, epos, move_info.mask)[0]
 
@@ -119,7 +93,6 @@ def gather_atomic(atomic_coordinates, configs, e):
     """
     distances = configs.dist.dist_i(atomic_coordinates[np.newaxis,:,:], configs.configs[:, e, :])
     dist2 = np.sum(distances**2, axis=-1)
-    # Reduce to (nconf, 3) array for closest atom
     assigned_atom = np.argmin(dist2, axis=1)
     r_ea_vec = distances[np.arange(distances.shape[0]),assigned_atom,:]
     r_ea = np.linalg.norm(r_ea_vec, axis=-1)
@@ -127,7 +100,6 @@ def gather_atomic(atomic_coordinates, configs, e):
 
 
 class _MoveInfo(NamedTuple):
-     # 'cheap to compute' quantities
     r_ea_i: np.ndarray  #(nconf, naip, 3)
     probability: np.ndarray # (nconf,)
     mask: np.ndarray  # (nconf,)
@@ -140,31 +112,7 @@ def evaluate_vl(vl_evaluator, # list of functors [at][l]
                 naip,
                 at_info: _AtomicInfo,
                 ):
-    maxl=max([len(vl) for vl in vl_evaluator])
-    nconf = at_info.r_ea.shape[0]
-    v_l = np.zeros((nconf,maxl))
-    P_l = np.zeros((nconf, naip, maxl))
-    r_ea_i = np.zeros((nconf, naip, 3))
-    mask = np.zeros((nconf), dtype=bool)
-    prob = np.zeros((nconf))
-    for atom, vl in enumerate(vl_evaluator):
-        m_atom = at_info.assigned_atom == atom
-        for l, func in vl.items():  # -1,0,1,...
-            # a bit tricky here, we end up with the local part in the last column because
-            # vl is a dictionary where -1 is the local part
-            v_l[m_atom, l] = func(at_info.r_ea[m_atom]) 
-        mask[m_atom], prob[m_atom] = ecp_mask(v_l[m_atom,:], threshold)
-        #print(atom, vl.keys())
-        nl = len(vl)
-        P_l[m_atom,:,:nl], r_ea_i[m_atom,:,:] = get_P_l(at_info.r_ea[m_atom], at_info.r_ea_vec[m_atom], vl.keys(), naip)
-
-    #blank = np.arange(nconf)
-    return _MoveInfo(r_ea_i,
-                     prob,
-                     mask,
-                     v_l,
-                     P_l,
-    )
+    pass
 
 
 
@@ -206,7 +154,6 @@ def generate_ecp_functors(mol, at_name):
         exponent = []
         coefficient = []
         for n, expand in enumerate(c[1]):
-            # print("r",n-2,"coeff",expand)
             for line in expand:
                 rn.append(n - 2)
                 exponent.append(line[0])
@@ -216,11 +163,6 @@ def generate_ecp_functors(mol, at_name):
 
 
 class rnExp:
-    r"""
-    v_l object.
-
-    :math:`cr^{n-2}\cdot\exp(-er^2)`
-    """
 
     def __init__(self, n, e, c):
         self.n = np.asarray(n)
@@ -280,7 +222,6 @@ def get_P_l(r_ea, r_ea_vec, l_list, naip=None):
     rdotR /= r_ea[:, np.newaxis] * np.linalg.norm(r_ea_i, axis=-1)
 
     P_l_val = np.zeros((nconf, naip, len(l_list)))
-    # already included the factor (2l+1), and the integration weights here
     for l in l_list:
         P_l_val[:, :, l] = (2 * l + 1) * P_l(rdotR, l) * weights[np.newaxis]
     return P_l_val, r_ea_i
@@ -294,18 +235,12 @@ def get_rot(nconf, naip):
     :rtype:  ((naip,) array, (nconf, naip, 3) array)
     """
 
-    #if nconf > 0:  # get around a bug(?) when there are zero configurations.
-        #rot = scipy.spatial.transform.Rotation.random(nconf).as_matrix()
-        #rot = np.identity(3)[np.newaxis].repeat(nconf, axis=0)
     rot = scipy.spatial.transform.Rotation.random().as_matrix()
-    #else:
-    #    rot = np.zeros((0, 3, 3))
     quadrature_grid = generate_quadrature_grids()
 
     if naip not in quadrature_grid.keys():
         raise ValueError(f"Possible AIPs are one of {quadrature_grid.keys()}, got {naip} instead.")
     points, weights = quadrature_grid[naip]
-    #rot_vec = np.einsum("jkl,ik->jil", rot, points)
     rot_vec = np.einsum("kl, ik->il", rot, points)[np.newaxis]
     return weights, rot_vec
 
@@ -318,7 +253,6 @@ def generate_quadrature_grids():
     All the grids in the Mitas paper are hard-coded here.
     Returns a dictionary whose keys are naip (number of auxiliary points) and whose values are tuples of arrays (points, weights)
     """
-    # Generate in Cartesian grids for octahedral symmetry
     octpts = np.mgrid[-1:2, -1:2, -1:2].reshape(3, -1).T
     nonzero_count = np.count_nonzero(octpts, axis=1)
     OA = octpts[nonzero_count == 1]
@@ -331,7 +265,6 @@ def generate_quadrature_grids():
     OABC = np.concatenate([OAB, OC], axis=0)
     OABCD = np.concatenate([OABC, OD], axis=0)
 
-    # Generate in spherical grids for octahedral symmetry
     def sphere(t_, p_):
         s = np.sin(t_)
         return s * np.cos(p_), s * np.sin(p_), np.cos(t_)

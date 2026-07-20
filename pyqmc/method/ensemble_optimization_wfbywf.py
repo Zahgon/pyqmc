@@ -1,16 +1,3 @@
-# MIT License
-#
-# Copyright (c) 2019-2024 The PyQMC Developers
-#
-# Permission is hereby granted, free of charge, to any person obtaining a copy
-# of this software and associated documentation files (the "Software"), to deal
-# in the Software without restriction, including without limitation the rights
-# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-# copies of the Software, and to permit persons to whom the Software is
-# furnished to do so, subject to the following conditions:
-#
-# The above copyright notice and this permission notice shall be included in all
-# copies or substantial portions of the Software.
 
 
 import pyqmc.method.sample_many
@@ -24,10 +11,6 @@ import scipy.stats
 
 
 class StochasticReconfigurationWfbyWf:
-    """
-    This class works as an accumulator, but has an extra method that computes the change in parameters
-    given the averages given by avg()
-    """
 
     def __init__(self, enacc, transform, eps=1e-3):
         """
@@ -50,7 +33,6 @@ class StochasticReconfigurationWfbyWf:
         wfi = len(wfs) - 1
         dp = self.transform.serialize_gradients(wfs[wfi].pgradient())
         nconfig = weights.shape[-1]
-        # here we assume that you are evaluating the derivative wrt the last wave function
         d = {}
         d["wtdp"] = np.einsum("cp,jkc->pjk", dp, weights, optimize=True) / nconfig
         return d
@@ -107,13 +89,11 @@ class StochasticReconfigurationWfbyWf:
         N = np.abs(avg["overlap"].diagonal())
         Nij = np.sqrt(np.outer(N, N))
 
-        # bits that don't depend on the overlap
         ret["dp_energy"] = np.real(avg["dpH"] - avg["total"] * avg["dppsi"])
         ret["dpidpj"] = np.real(
             avg["dpidpj"] - np.einsum("i,j->ij", avg["dppsi"], avg["dppsi"])
         )
 
-        # overlap gradient
         fac = np.ones((nwf, nwf)) + np.identity(nwf)
         wfi = nwf-1
         ret["norm"] = N

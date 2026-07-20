@@ -8,15 +8,8 @@ from typing import NamedTuple
 import numpy as np
 import time 
 
-##############################
-# Data storage tuples
-##############################
 
 class SlaterState(NamedTuple):
-    """
-    These define the state of a slater determinant wavefunction as 
-    evaluated on a given position
-    """
     mo_values: jnp.ndarray # Nelec, norbs
     sign : jnp.ndarray  # float
     logabsdet : jnp.ndarray # float
@@ -24,38 +17,25 @@ class SlaterState(NamedTuple):
 
 
 class DeterminantParameters(NamedTuple):
-    """
-    These define the expansion of the wavefunction in terms of determinants.
-    We have to separate into up and down variables because they may be different sizes.
-    """
     ci_coeff: jnp.ndarray
     mo_coeff_alpha: jnp.ndarray
     mo_coeff_beta: jnp.ndarray
 
 class DeterminantExpansion(NamedTuple):
-    """
-    This determines the mapping of the determinants. 
-    This is kept separate from the parameters because we need to take the derivative with 
-    respect to the parameters and JAX doesn't support taking the gradient with respect 
-    to only one part of a tuple.
-    """
     mapping_up: jnp.ndarray  # mapping of the determinants to the ci_coeff
     mapping_down: jnp.ndarray 
     determinants_up: jnp.ndarray #Orbital occupancy for each up/down determinant
     determinants_down: jnp.ndarray 
 
 
-##############################
-# Evaluating the determinant
-#############################
 
 def _compute_one_determinant(mos, det):
-    return jnp.linalg.slogdet(jnp.take(mos, det, axis = 1))
+    pass
 
 vmap_determinants = jax.vmap(_compute_one_determinant, in_axes = (None,0), out_axes = 0)
 
 def _compute_inverse(mos, det):
-    return jnp.linalg.inv(jnp.take(mos, det, axis = 1))
+    pass
 
 vmap_inverse = jax.vmap(_compute_inverse, in_axes = (None,0), out_axes = 0)
 
@@ -64,15 +44,7 @@ def compute_determinants(mo_coeff: jnp.ndarray, # nbasis, norb
                         gto_evaluator,  #basis evaluator that returns nelec, nbasis
                         determinants: jnp.ndarray,  # (ndet, norb) what 
                         xyz ) -> SlaterState:
-    """
-    Compute a set of determinants given by `det_params` at a given position `xyz`
-    This is meant to represent all the determinants of one spin
-    """
-    aos = gto_evaluator(xyz) # Nelec, nbasis
-    mos = jnp.dot(aos, mo_coeff) # Nelec, norbs
-    dets = vmap_determinants(mos, determinants)
-    inverses = vmap_inverse(mos, determinants)
-    return SlaterState(mos, dets.sign, dets.logabsdet, inverses)
+    pass
 
 def compute_values_from_determinants(expansion: DeterminantExpansion,
                                      det_params: DeterminantParameters,
@@ -96,45 +68,14 @@ def evaluate_expansion(gto_evaluator, #function (N,3) -> (N,nbasis)
                        det_params: DeterminantParameters,
                        xyz:jnp.ndarray, # (nelec, 3)
                        ):
-    """
-    This is the main function which collects the up and 
-    down determinants, and combines them with the CI coefficients
-    to create 
-    """
-    dets_up = compute_determinants(det_params.mo_coeff_alpha,
-                                   gto_evaluator,
-                                   expansion.determinants_up,
-                                   xyz[0:nelec[0],:]
-                                   )
-    dets_down = compute_determinants(det_params.mo_coeff_beta,
-                                   gto_evaluator,
-                                   expansion.determinants_down,
-                                   xyz[nelec[0]:,:]
-                                   )
-    
-    logdets = jnp.take(dets_up.logabsdet, expansion.mapping_up) \
-            + jnp.take(dets_down.logabsdet, expansion.mapping_down) # ndet
-    signdets = jnp.take(dets_up.sign, expansion.mapping_up) \
-             * jnp.take(dets_down.sign, expansion.mapping_down) #ndet
-    ref = jnp.max(logdets)
-    values = jnp.sum(det_params.ci_coeff *signdets* jnp.exp(logdets - ref)) # scalar
-    return jnp.sign(values), jnp.log(jnp.abs(values))+ref, dets_up, dets_down
+    pass
 
 
 
-##############################
-# Single-electron update formulas
-#############################
 
-# Is there a way to do this in a more clean way, while still allowing for a static compile?
-# It's just a bit clunky to define an up and down version.
 
 def _determinant_lemma(mos, inverse, det, e):
-    """
-    Returns the ratio of the determinant with electron e changed to have 
-    the new orbitals given by mos
-    """
-    return  jnp.take(mos, det, axis=-1) @ inverse[:,e]
+    pass
 vmap_lemma = jax.vmap(_determinant_lemma, in_axes = (None,0,0,None), out_axes = 0) # over determinants
 
 
@@ -146,26 +87,7 @@ def testvalue_up(gto_evaluator, #function (3) -> (nbasis)
               e, # electron number
               xyz: jnp.ndarray 
 ):
-    aos = gto_evaluator(xyz) #  nbasis
-    mos = jnp.dot(aos.T, det_params.mo_coeff_alpha) # shape is (deriv, norbs)
-    ratios = vmap_lemma(mos, dets_up.inverse, expansion.determinants_up, e).T # deriv, ndet (the transpose for that last axis is important)
-    newsigns = jnp.sign(ratios)*dets_up.sign
-    newlogabs = dets_up.logabsdet + jnp.log(jnp.abs(ratios))
-    logdets = jnp.take(newlogabs, expansion.mapping_up, axis=-1) \
-            + jnp.take(dets_down.logabsdet, expansion.mapping_down) # ndet
-    signdets = jnp.take(newsigns, expansion.mapping_up, axis=-1) \
-             * jnp.take(dets_down.sign, expansion.mapping_down) #ndet
-    
-    logdets_old = jnp.take(dets_up.logabsdet, expansion.mapping_up) \
-            + jnp.take(dets_down.logabsdet, expansion.mapping_down) # ndet
-    signdets_old = jnp.take(dets_up.sign, expansion.mapping_up) \
-             * jnp.take(dets_down.sign, expansion.mapping_down) #ndet
-
-    ref = jnp.max(jnp.concat( (logdets.flatten(), logdets_old))) 
-    values = jnp.sum(det_params.ci_coeff *signdets* jnp.exp(logdets - ref), axis=-1) # derivatives
-    values_old = jnp.sum(det_params.ci_coeff *signdets_old* jnp.exp(logdets_old - ref), axis=-1) # scalar
-    ratio = values/values_old
-    return ratio, mos
+    pass
 
 
 def testvalue_down(gto_evaluator, #function (3) -> (nbasis)
@@ -176,148 +98,28 @@ def testvalue_down(gto_evaluator, #function (3) -> (nbasis)
               e, # electron number
               xyz: jnp.ndarray 
 ):
-    aos = gto_evaluator(xyz) #  nbasis
-    mos = jnp.dot(aos.T, det_params.mo_coeff_beta) # norbs
-    ratios = vmap_lemma(mos, dets_down.inverse, expansion.determinants_down, e).T #ndet ratios
+    pass
 
-    newsigns = jnp.sign(ratios)*dets_down.sign
-    newlogabs = dets_down.logabsdet + jnp.log(jnp.abs(ratios))
-    logdets = jnp.take(dets_up.logabsdet, expansion.mapping_up) \
-            + jnp.take(newlogabs, expansion.mapping_down, axis=-1) # ndet
-    signdets = jnp.take(dets_up.sign, expansion.mapping_up) \
-             * jnp.take(newsigns, expansion.mapping_down, axis=-1) #ndet
-    
-    logdets_old = jnp.take(dets_up.logabsdet, expansion.mapping_up) \
-            + jnp.take(dets_down.logabsdet, expansion.mapping_down) # ndet
-    signdets_old = jnp.take(dets_up.sign, expansion.mapping_up) \
-             * jnp.take(dets_down.sign, expansion.mapping_down) #ndet
-
-    ref = jnp.max(jnp.concat( (logdets.flatten(), logdets_old))) 
-    values = jnp.sum(det_params.ci_coeff *signdets* jnp.exp(logdets - ref), axis=-1) # derivatives
-    values_old = jnp.sum(det_params.ci_coeff *signdets_old* jnp.exp(logdets_old - ref)) # scalar
-    ratio = values/values_old
-    return ratio, mos
-
-##############################
-# Sherman-Morrison update formulas
-#############################
 
 def _sherman_morrison_row(e: int, 
                           inverse: jnp.ndarray, # nelec_s, nelec_s
                           mos: jnp.ndarray, # nelec_s
                           determinant: jnp.ndarray # nelec_s
                           ): 
-    """
-    """
-    vec = jnp.take(mos, determinant, axis=-1)
-    tmp = jnp.einsum("k,kj->j", vec, inverse)
-    ratio = tmp[e]
-    inv_ratio = inverse[:,e]/ratio
+    pass
 
-    invnew = inverse -  jnp.outer(inv_ratio, tmp) 
-    invnew = invnew.at[:,e].set(inv_ratio)
-    return ratio, invnew
-
-# outer vmap is over configurations
-# inner vmap is over determinants
 sherman_morrison_row = jax.vmap(
                   jax.vmap(_sherman_morrison_row, in_axes = (None, 0, None, 0), out_axes = (0,0)),
              in_axes=(None, 0, 0, None), out_axes=(0,0))
 sherman_morrison_row = jax.jit(sherman_morrison_row)
 
 
-##############################
-# Generating objects
-#############################
 
 def create_wf_evaluator(mol, mf, det_tol=1e-9, nimages=2, mc = None):
-    """
-    Create a set of functions that can be used to evaluate the wavefunction.
-
-    """
-    # Basis evaluators
-    gto_1e, gto_1e_vg, gto_1e_vgl = gto.create_gto_evaluator(mol, nimages=nimages)
-    gto_ne = jax.vmap(gto_1e, in_axes=0, out_axes=0)# over electrons
-
-    # determinant expansion
-    _determinants = pyqmc.pyscftools.determinants_from_pyscf(mol, mf, mc=mc, tol=det_tol)
-    ci_coeff, determinants, mapping = pyqmc.wf.determinant_tools.create_packed_objects(_determinants, tol=1e-9)
-
-    ci_coeff = jnp.array(ci_coeff)
-    #determinants = jnp.array(determinants)
-    mapping = jnp.array(mapping)
-    mo_coeff_up = mf.mo_coeff[:,:np.max(determinants[0])+1] 
-    mo_coeff_down = mf.mo_coeff[:,:np.max(determinants[1])+1] 
-
-    det_params = DeterminantParameters(ci_coeff, mo_coeff_up, mo_coeff_down)
-    expansion = DeterminantExpansion( mapping[0], mapping[1], 
-                                     jnp.array(determinants[0]), 
-                                     jnp.array(determinants[1]))
-    nelec = tuple(mol.nelec)
-    value = partial(evaluate_expansion, gto_ne, expansion, nelec)
-    _testvalue_up = partial(testvalue_up, gto_1e, expansion)
-    _testvalue_down = partial(testvalue_down, gto_1e, expansion)
-
-    # electron gradient will be testvalue with gradient of gto_1e
-    #gto_1e_grad = jax.jacfwd(gto_1e)
-    grad_up = partial(testvalue_up, gto_1e_vg, expansion)
-    grad_down = partial(testvalue_down, gto_1e_vg, expansion)
-
-    #gto_1e_laplacian = jax.jacfwd(gto_1e_grad)
-    laplacian_up = partial(testvalue_up, gto_1e_vgl, expansion)
-    laplacian_down = partial(testvalue_down, gto_1e_vgl, expansion)
-
-    # pgradient is derivative of value with respect to ci_coeff and mo_coeff 
-    def value_logdet(params, xyz):
-        return value(params, xyz)[1]
-    pgradient = jax.jacobian(value_logdet, argnums=0)
-
-    # these are for batches in which we want to evaluate the wavefunction at multiple positions
-    _testval_up_batch = jax.vmap(_testvalue_up, in_axes = (None, None, None, None, 0), out_axes = 0)
-    _testval_down_batch = jax.vmap(_testvalue_down, in_axes = (None, None, None, None, 0), out_axes = 0)
-
-
-    # compile all the testvalue functions
-    testval_funcs = [_testvalue_up, _testvalue_down, grad_up, grad_down, laplacian_up, laplacian_down, _testval_up_batch, _testval_down_batch]
-    testval_funcs = ( jax.jit(
-                       jax.vmap(f,
-                                    in_axes=(None, #parameters
-                                    SlaterState(0,0,0,0), 
-                                    SlaterState(0,0,0,0), 
-                                    None, #electron number
-                                    0), #xyz
-                                    out_axes=(0,0)
-                                      )
-                    ) 
-                     for f in testval_funcs)
-    
-    
-    value_func = [value]
-    value_func = [jax.jit(
-                jax.vmap(f, in_axes=(None, #parameters
-                                             0), #xyz
-                                             out_axes=(0,0,
-                                                       SlaterState(0,0,0,0), 
-                                                       SlaterState(0,0,0,0)))
-                )
-                for f in value_func]
-    value_func.append(jax.jit(
-                jax.vmap(pgradient, in_axes=(None, #parameters
-                                             0), #xyz
-                                             out_axes=0)
-                        )
-                )
-
-    # The vmaps here are over configurations
-    return det_params, expansion, value_func, testval_funcs
+    pass
 
 
 class _parameterMap:
-    """
-    This class wraps the parameters so that we only need to transfer them to 
-    the GPU if they are changed. 
-
-    """
     def __init__(self, jax_parameters):
         self.jax_parameters = jax_parameters
         self.parameters= {'det_coeff': np.asarray(self.jax_parameters[0]), 
@@ -349,7 +151,7 @@ class _parameterMap:
         return self.parameters.copy()
 
     def has_key(self, k):
-        return k in self.parameters
+        pass
 
     def update(self, *args, **kwargs):
         raise NotImplementedError("Cannot update parameters")
@@ -440,9 +242,7 @@ class JAXSlater:
                 nmask = np.sum(mask)
                 if self._cached_pad_ecp < nmask:
                     self._cached_pad_ecp = int(nmask*1.1)
-                #print(nmask, self._cached_pad_ecp)
                 xyz = jnp.pad(xyz[mask], ((0, self._cached_pad_ecp-nmask), (0,0), (0,0)), mode='empty')
-                #print(xyz.shape)
                 det_up = SlaterState(None, 
                                      jnp.pad(self._dets_up.sign[mask], ((0, self._cached_pad_ecp-nmask), (0,0)), mode='constant'),
                                      jnp.pad(self._dets_up.logabsdet[mask], ((0, self._cached_pad_ecp-nmask), (0,0)), mode='constant'),
@@ -452,8 +252,6 @@ class JAXSlater:
                                         jnp.pad(self._dets_down.logabsdet[mask], ((0, self._cached_pad_ecp-nmask), (0,0)), mode='constant'),
                                         jnp.pad(self._dets_down.inverse[mask], ((0, self._cached_pad_ecp-nmask), (0,0), (0,0), (0,0)), mode='constant'))
                 newvals, saved = self._testvalue_batch[spin](self.parameters.jax_parameters, det_up, det_down, e, xyz)
-                # jax.block_until_ready(newvals)
-                # for some reason JAX's mask is very slow.
                 ret = np.array(newvals)[:nmask,:], None
                 return ret
             else:
@@ -478,7 +276,6 @@ class JAXSlater:
         spin = int(e >= self._nelec[0] )
         e = e - self._nelec[0]*spin
         derivatives, saved = self._grad[spin](self.parameters.jax_parameters, self._dets_up, self._dets_down, e, xyz) # pyqmc wants (3, nconfig)
-        #print("saved", saved.shape)
         convert = derivatives[:,1:].T/derivatives[:,0], derivatives[:,0], saved[:,0, :] 
         return convert
 

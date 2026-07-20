@@ -1,31 +1,14 @@
-# MIT License
-#
-# Copyright (c) 2019-2024 The PyQMC Developers
-#
-# Permission is hereby granted, free of charge, to any person obtaining a copy
-# of this software and associated documentation files (the "Software"), to deal
-# in the Software without restriction, including without limitation the rights
-# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-# copies of the Software, and to permit persons to whom the Software is
-# furnished to do so, subject to the following conditions:
-#
-# The above copyright notice and this permission notice shall be included in all
-# copies or substantial portions of the Software.
 
 import numpy as np
 
 
 class RawDistance:
-    """Compute distance vectors using open boundary conditions"""
 
     def __init__(self):
         """ """
         pass
 
     def dist_i(self, a, b):
-        # a ([m,] n, 3)
-        # b (m, 3)
-        # returns shape (m, n, 3)
         assert (
             len(b.shape) <= 2
         ), f"dist_i argument b has {len(b.shape)} dimensions -- can have max 2"
@@ -77,12 +60,10 @@ class RawDistance:
 
 
 def _is_diagonal(M, tol):
-    return np.all(np.abs(M - np.diag(np.diagonal(M))) < tol)
+    pass
 
 
 class MinimalImageDistance(RawDistance):
-    """Compute distance vectors under a minimal image condition
-    using periodic boundary conditions."""
 
     def __init__(self, latvec):
         """latvec should be a 3x3 set of lattice vectors, each row is a vector
@@ -104,24 +85,17 @@ class MinimalImageDistance(RawDistance):
             orthogonal = _is_diagonal(L_ovlp, ortho_tol)
             if orthogonal:
                 self._minimal_dist = self.orthogonal_dist
-                # print("Orthogonal lattics vectors")
             else:
                 self._minimal_dist = self.general_dist
-                # print("Non-orthogonal lattics vectors")
         self._latvec = latvec
         self._invvec = np.linalg.inv(latvec)
-        # list of all 26 neighboring cells
         mesh_grid = np.meshgrid(
             *[np.array(range(self.dimension)) for _ in range(self.dimension)]
         )
         self.point_list = np.stack([m.ravel() for m in mesh_grid], axis=0).T - 1
         self.shifts = np.dot(self.point_list, self._latvec)
-        # TODO build a minimal list instead of using all 27
 
     def dist_i(self, a, b):
-        # a ([m,] n, 3)
-        # b (m, 3)
-        # returns shape (m, n, 3)
         assert (
             len(b.shape) <= 2
         ), f"dist_i argument b has {len(b.shape)} dimensions -- can have max 2"
@@ -131,29 +105,10 @@ class MinimalImageDistance(RawDistance):
         return self._minimal_dist(super().pairwise(a, b))
 
     def general_dist(self, d1):
-        """returns a list of electron-electron distances from an electron at position 'vec'
-        configs will most likely be [nconfig,electron,dimension], and vec will be [nconfig,dimension]
-        """
-        shifts = self.shifts.reshape((-1, *[1] * (len(d1.shape) - 1), 3))
-        d1all = d1[np.newaxis] + shifts
-        dists = np.sum(d1all**2, axis=-1)
-        mininds = np.argmin(dists, axis=0)
-        inds = np.meshgrid(*[np.arange(n) for n in mininds.shape], indexing="ij")
-        return d1all[(mininds, *inds)]
+        pass
 
     def orthogonal_dist(self, d1):
-        """Like general_dist, but assuming lattice vectors are orthogonal
-        It's about 10x faster than the general one checking all 27 lattice points
-        """
-        frac_disps = np.einsum("...ij,jk->...ik", d1, self._invvec)
-        frac_disps = (frac_disps + 0.5) % 1 - 0.5
-        return np.einsum("...ij,jk->...ik", frac_disps, self._latvec)
+        pass
 
     def diagonal_dist(self, d1):
-        """Like general_dist, but assuming lattice vectors are diagonal -- orthogonal and aligned with xyz
-        It's about 10x faster than the general one checking all 27 lattice points
-        """
-        for i in range(3):
-            L = self._latvec[i, i]
-            d1[..., i] = (d1[..., i] + L / 2) % L - L / 2
-        return d1
+        pass

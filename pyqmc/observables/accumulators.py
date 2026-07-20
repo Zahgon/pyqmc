@@ -1,16 +1,3 @@
-# MIT License
-#
-# Copyright (c) 2019-2024 The PyQMC Developers
-#
-# Permission is hereby granted, free of charge, to any person obtaining a copy
-# of this software and associated documentation files (the "Software"), to deal
-# in the Software without restriction, including without limitation the rights
-# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-# copies of the Software, and to permit persons to whom the Software is
-# furnished to do so, subject to the following conditions:
-#
-# The above copyright notice and this permission notice shall be included in all
-# copies or substantial portions of the Software.
 
 import numpy as np
 import pyqmc.gpu as gpu
@@ -33,7 +20,6 @@ def gradient_generator(mol, wf, to_opt=None, nodal_cutoff=1e-3, eps=1e-1, invers
 
 
 class EnergyAccumulator:
-    """Returns local energy of each configuration in a dictionary."""
 
     def __init__(self, mol, threshold=10, naip=None, use_old_ecp=False, **kwargs):
         self.mol = mol
@@ -84,19 +70,6 @@ class EnergyAccumulator:
 
 
 class LinearTransform:
-    """
-    Linearize a dictionary of wf parameters.
-
-    :parameter dict parameters: the wave function parameters
-    :parameter dict to_opt: is a dictionary with the keys to optimize, and its values are boolean arrays indicating which specific elements to optimize
-
-    Note:
-
-    * to_opt[k] can't be boolean scalar; it has to be an array with the same dimension as parameters[k].
-    * to_opt doesn't have to have all the keys of parameters, but all keys of to_opt must be keys of parameters.
-    * If you change wf.parameters, then all serializations will be out of date.
-    For example, if you serialize, then change wf.paramaters, then deserialize, the deserialization will be incorrect.
-    """
 
     def __init__(self, parameters, to_opt=None):
         parameters = {k: gpu.asnumpy(v) for k, v in parameters.items()}
@@ -131,7 +104,6 @@ class LinearTransform:
         grads = []
         for k, opt in self.to_opt.items():
             mask = ~np.repeat(opt[np.newaxis, :], pgrad[k].shape[0], axis=0)
-            #print(k, "mask", mask.shape, pgrad[k].shape, self.to_opt[k].shape)
             mask_grads = np.ma.array(pgrad[k], mask=mask).reshape(pgrad[k].shape[0], -1)
             grads.append(np.ma.compress_cols(mask_grads))
         if len(grads) == 0:
@@ -174,14 +146,6 @@ PGradTransform = StochasticReconfiguration
 
 
 class SqAccumulator:
-    r"""
-    Accumulates structure factor
-
-    .. math:: S(\vec{q}) = \langle \rho_{\vec{q}} \rho_{-\vec{q}} \rangle
-                         = \langle \left| \sum_{j=1}^{N_e} e^{i\vec{q}\cdot\vec{r}_j} \right|^2 \rangle
-    .. math:: S_{\rm spin}(\vec{q}) = \langle \left| \sum_{j=1}^{N_e} s_j e^{i\vec{q}\cdot\vec{r}_j} \right|^2 \rangle
-
-    """
 
     def __init__(self, cell, nq=4, qlist=None):
         """
@@ -220,23 +184,6 @@ class SqAccumulator:
 
 
 class SymmetryAccumulator:
-    """
-    Evaluates S * Psi(R) / Psi(R) for each many-body symmetry operator S given in a dictionary
-    Makes use of the equivariance property S * Psi(R) = Psi(S * R) by transforming all electron coordinates R and recomputing the wf
-    When defining a SymmetryAccumulator object, pass in a dictionary of symmetry operator names and their respective 3x3 unitary matrices
-    For example, to evaluate a rotation of angle theta about the z-axis and mirror reflection about the yz plane, use the code
-
-    rotation_z = np.array(
-        [
-            [np.cos(theta), -np.sin(theta), 0],
-            [np.sin(theta), np.cos(theta), 0],
-            [0, 0, 1],
-        ]
-    )
-    reflection_yz = np.array([[-1, 0, 0], [0, 1, 0], [0, 0, 1]])
-    symmetry_operators = {"rotation_z": rotation_z, "reflection_yz": reflection_yz}
-    acc = {"symmetry": SymmetryAccumulator(symmetry_operators=symmetry_operators)}
-    """
 
     def __init__(self, symmetry_operators):
         """

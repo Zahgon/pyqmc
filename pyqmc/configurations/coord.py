@@ -1,16 +1,3 @@
-# MIT License
-#
-# Copyright (c) 2019-2024 The PyQMC Developers
-#
-# Permission is hereby granted, free of charge, to any person obtaining a copy
-# of this software and associated documentation files (the "Software"), to deal
-# in the Software without restriction, including without limitation the rights
-# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-# copies of the Software, and to permit persons to whom the Software is
-# furnished to do so, subject to the following conditions:
-#
-# The above copyright notice and this permission notice shall be included in all
-# copies or substantial portions of the Software.
 
 import numpy as np
 import pyqmc.configurations.distance as distance
@@ -19,7 +6,6 @@ import copy
 
 
 class OpenElectron:
-    # Can have shape (nconf, 3) or (nconf, naip, 3) for auxiliary integration points
     def __init__(self, epos, dist):
         self.configs = epos
         self.dist = dist
@@ -37,7 +23,7 @@ class OpenConfigs:
         return OpenElectron(self.configs[:, e], self.dist)
 
     def select_electrons(self, es):
-        return OpenConfigs(self.configs[:, es], self.dist)
+        pass
 
     def mask(self, mask):
         return OpenConfigs(self.configs[mask], dist=self.dist)
@@ -107,20 +93,10 @@ class OpenConfigs:
 
     def load_hdf(self, hdf):
         """Note that the number of configurations will change to reflect the number in the hdf file."""
-        # The ... seems to be necessary to avoid changing the dtype and screwing up
-        # pyscf's calls.
         self.configs[...] = np.array(hdf["configs"])
 
 
 class PeriodicElectron:
-    """
-    Represents the coordinates of a test electron position, for many walkers and
-    potentially several different points.
-
-    epos is an array (nconf, 3) or (nconf, naip, 3) for auxiliary integration points
-    wrap is same shape as configs
-    lvec and dist will most likely be references to the parent object
-    """
 
     def __init__(self, epos, lattice_vectors, dist, wrap=None):
         self.configs = epos
@@ -152,9 +128,7 @@ class PeriodicConfigs:
         )
 
     def select_electrons(self, es):
-        return PeriodicConfigs(
-            self.configs[:, es], self.lvecs, dist=self.dist, wrap=self.wrap[:, es]
-        )
+        pass
 
     def mask(self, mask):
         return PeriodicConfigs(
@@ -246,7 +220,5 @@ class PeriodicConfigs:
         hdf["wrap"][...] = self.wrap
 
     def load_hdf(self, hdf):
-        # The ... seems to be necessary to avoid changing the dtype and screwing up
-        # pyscf's calls.
         self.configs[...] = hdf["configs"][()]
         self.wrap[...] = hdf["wrap"][()]

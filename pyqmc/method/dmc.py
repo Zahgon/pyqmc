@@ -1,16 +1,3 @@
-# MIT License
-#
-# Copyright (c) 2019-2024 The PyQMC Developers
-#
-# Permission is hereby granted, free of charge, to any person obtaining a copy
-# of this software and associated documentation files (the "Software"), to deal
-# in the Software without restriction, including without limitation the rights
-# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-# copies of the Software, and to permit persons to whom the Software is
-# furnished to do so, subject to the following conditions:
-#
-# The above copyright notice and this permission notice shall be included in all
-# copies or substantial portions of the Software.
 
 import os
 import numpy as np
@@ -53,14 +40,12 @@ def propose_drift_diffusion(wf, configs, tstep, e):
     eposnew = configs.configs[:, e, :] + gauss + grad
     newepos = configs.make_irreducible(e, eposnew)
 
-    # Compute reverse move
     g, wfratio, saved = wf.gradient_value(e, newepos)
     new_grad = limdrift(np.real(g.T), tstep)
     forward = np.sum(gauss**2, axis=1)
     backward = np.sum((gauss + grad + new_grad) ** 2, axis=1)
     t_prob = np.exp(1 / (2 * tstep) * (forward - backward))
 
-    # Acceptance -- fixed-node: reject if wf changes sign
     ratio = np.abs(wfratio) ** 2 * t_prob
     if wf.dtype == float:
         ratio *= np.sign(wfratio)
@@ -87,8 +72,7 @@ def propose_tmoves(wf, configs, energy_accumulator, tstep, e):
     norm = 1.0 + np.sum(forward_probability, axis=1)  # EQN 34
 
     def select_walker(array):
-        r = np.random.rand()
-        return np.searchsorted(array, r)
+        pass
 
     cdf = np.cumsum(forward_probability / norm[:, np.newaxis], axis=1)
     selected_moves = np.apply_along_axis(select_walker, 1, cdf)
@@ -102,7 +86,6 @@ def propose_tmoves(wf, configs, energy_accumulator, tstep, e):
             newpos[walker, :] = moves["configs"].configs[walker, move, :]
             reverse_ratio[walker] = 1.0 / moves["ratio"][walker, move]
             backward_amplitudes[walker, :] *= reverse_ratio[walker]
-            # This is the move back to the original position
             backward_amplitudes[walker, move] = (
                 reverse_ratio[walker] * moves["weight"][walker, move]
             )
@@ -183,7 +166,6 @@ def dmc_propagate(
             r2_accepted[accept] += r2[accept]
             prob_acceptance += accept / nelec
 
-        # weights
         elocold = eloc.copy()
         v2old = v2.copy()
         energydat = accumulators[ekey[0]](configs, wf)
@@ -431,7 +413,6 @@ def rundmc(
       weights: The final weights from this calculation
     :rtype: list of dictionaries, pyqmc.coord.Configs, ndarray
     """
-    # Deprecated backwards compatibility
     if branchtime is not None:
         logging.warning(
             "rundmc kwarg `branchtime` is deprecated. Use `nsteps_per_block` instead. Overriding `nsteps_per_block` if given."
@@ -448,18 +429,14 @@ def rundmc(
         )
         blockoffset = stepoffset // nsteps_per_block
 
-    # Don't continue onto a file that's already there.
     if continue_from is not None and hdf_file is not None and os.path.isfile(hdf_file):
         raise RuntimeError(
             f"continue_from is set but hdf_file={hdf_file} already exists! Delete or rename {hdf_file} and try again."
         )
 
-    # Restart if hdf_file is there
     if continue_from is None and hdf_file is not None and os.path.isfile(hdf_file):
         continue_from = hdf_file
 
-    # Now we should be sure that there is a file
-    # to continue from, if given.
     if continue_from is not None:
         with h5py.File(continue_from, "r") as hdf:
             if "block" not in hdf.keys() and "step" in hdf.keys():

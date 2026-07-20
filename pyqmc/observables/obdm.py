@@ -1,18 +1,4 @@
-# MIT License
-#
-# Copyright (c) 2019-2024 The PyQMC Developers
-#
-# Permission is hereby granted, free of charge, to any person obtaining a copy
-# of this software and associated documentation files (the "Software"), to deal
-# in the Software without restriction, including without limitation the rights
-# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-# copies of the Software, and to permit persons to whom the Software is
-# furnished to do so, subject to the following conditions:
-#
-# The above copyright notice and this permission notice shall be included in all
-# copies or substantial portions of the Software.
 
-""" Evaluate the OBDM for a wave function object. """
 import pyqmc.wf.orbitals
 import numpy as np
 import pyqmc.method.mc as mc
@@ -22,45 +8,6 @@ import pyqmc.pbc.supercell as supercell
 
 
 class OBDMAccumulator:
-    r"""Return the obdm as an array with indices rho[spin][i][j] = <c^+_{spin,i}c_{spin,j}>
-
-    .. math:: \rho^\sigma_{ij} = \langle c^\dagger_{\sigma, i} c_{\sigma, j} \rangle
-
-    We are measuring the amplitude of moving one electron (e.g. the first one) from orbital :math:`\phi_i` to orbital :math:`\phi_j` (Eq (7) of DOI:10.1063/1.4793531)
-
-    .. math:: \rho_{i,j} = \int dR dr' \Psi^*(R') \phi_i(r') \phi_j^*(r) \Psi(R)
-
-    (The complex conjugate is on the wrong orbital in Eq (7) in the paper.) Sampling :math:`R` from :math:`|\Psi(R)^2|` and :math:`r'` from :math:`f(r) = \sum_i |\phi(r)|^2`
-
-    .. math:: \rho_{i,j} = \int dR dr' \frac{\Psi^*(R')}{\Psi^*(R)} \left[\Psi^*(R) \Psi(R)\right] \frac{\phi_i(r') \phi_j^*(r)}{f(r)} \left[f(r)\right]
-
-    The distributions (in square brackets) are accounted for by the Monte Carlo integration
-
-    .. math:: \rho_{i,j} = \left\langle \frac{\Psi^*(R')}{\Psi^*(R)} \frac{\phi_i(r') \phi_j^*(r)}{f(r)} \right\rangle
-
-    Eq (9) in the paper is the complex conjugate of this
-
-    .. math:: \rho_{i,j}^* = \left\langle \frac{\Psi(R')}{\Psi(R)} \frac{\phi_j^*(r') \phi_i(r)}{f(r)} \right\rangle
-
-
-    Args:
-
-      mol (Mole): PySCF Mole object.
-
-      configs (array): electron positions.
-
-      wf (pyqmc wave function object): wave function to evaluate on.
-
-      orb_coeff (array): coefficients with size (nbasis,norb) relating mol basis to basis
-        of 1-RDM desired.
-
-      tstep (float): width of the Gaussian to update a walker position for the
-        extra coordinate.
-
-      spin: 0 or 1 for up or down. Defaults to all electrons.
-
-      eval_gto_precision (float): desired value of orbital at rcut, used for determining rcut for periodic system. Default value = 0.01
-    """
 
     def __init__(
         self,
@@ -113,17 +60,7 @@ class OBDMAccumulator:
         self.norb = self.orbitals.parameters["mo_coeff_alpha"].shape[-1]
 
     def warm_up(self, naux):
-        self._extra_config = mc.initial_guess(self._mol, int(naux / self.nelec) + 1)
-        self._extra_config.reshape((-1, 1, 3))
-        self._extra_config.resample(range(naux))
-        _, extra_configs, _ = sample_onebody(
-            self._extra_config,
-            self.orbitals,
-            spin=0,
-            nsamples=self._warmup,
-            tstep=self._tstep,
-        )
-        self._extra_config = extra_configs[-1]
+        pass
 
     def __call__(self, configs, wf):
         """"""
@@ -187,8 +124,7 @@ class OBDMAccumulator:
         return {k: np.mean(it, axis=0) for k, it in self(configs, wf).items()}
 
     def evaluate_orbitals(self, configs):
-        ao = self.orbitals.aos("GTOval_sph", configs)
-        return self.orbitals.mos(ao, spin=0)
+        pass
 
     def keys(self):
         return set(
@@ -204,36 +140,7 @@ class OBDMAccumulator:
 
 
 def sample_onebody(configs, orbitals, spin, nsamples=1, tstep=0.5):
-    r"""
-    For a set of orbitals defined by orb_coeff, return samples from :math:`f(r) = \sum_i \phi_i(r)^2`.
-    Returns:
-        allaccept (nsamples, n)
-        allconfigs nsamples list of (naux, 1, 3) configs
-        allorbs = nsamples list of (naux, 1, norb)
-    """
-    n = configs.configs.shape[0]
-    ao = orbitals.aos("GTOval_sph", configs)
-    borb = orbitals.mos(ao, spin=spin)
-    fsum = (cp.abs(borb) ** 2).sum(axis=1)
-
-    allaccept = np.zeros((nsamples, n))
-    allconfigs = []
-    allorbs = []
-    for s in range(nsamples):
-        shift = np.sqrt(tstep) * np.random.randn(*configs.configs.shape)
-        newconfigs = configs.make_irreducible(0, (configs.configs + shift)[:, 0])
-        ao = orbitals.aos("GTOval_sph", newconfigs)
-        borbnew = orbitals.mos(ao, spin=spin)
-        fsumnew = (cp.abs(borbnew) ** 2).sum(axis=1)
-        accept = asnumpy(fsumnew / fsum) > np.random.rand(n)
-        configs.move(0, newconfigs, accept)
-        borb[accept] = borbnew[accept]
-        fsum[accept] = fsumnew[accept]
-        allconfigs.append(configs.copy())
-        allaccept[s] = accept
-        allorbs.append(borb.copy())
-
-    return allaccept, allconfigs, allorbs
+    pass
 
 
 def normalize_obdm(obdm, norm):

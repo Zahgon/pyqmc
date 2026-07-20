@@ -1,16 +1,3 @@
-# MIT License
-#
-# Copyright (c) 2019-2024 The PyQMC Developers
-#
-# Permission is hereby granted, free of charge, to any person obtaining a copy
-# of this software and associated documentation files (the "Software"), to deal
-# in the Software without restriction, including without limitation the rights
-# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-# copies of the Software, and to permit persons to whom the Software is
-# furnished to do so, subject to the following conditions:
-#
-# The above copyright notice and this permission notice shall be included in all
-# copies or substantial portions of the Software.
 
 import numpy as np
 import pyqmc.method.mc as mc
@@ -69,12 +56,8 @@ def collect_overlap_data(wfs, configs, energy, transforms):
     weight = np.einsum(
         "ic,jc->ijc", normalized_values.conj(), normalized_values / denominator
     )
-    # normalized_values are [config,wf]
-    # we average over configs here and produce [wf,wf]
-    # c refers to the configuration
     unweighted_dat["overlap"] = np.mean(weight, axis=-1)
 
-    # Weighted average
     for k, en in energies.items():
         weighted_dat[k] = (
             np.einsum("jc,ijc->ij", np.asarray(en), weight) / weight.shape[-1]
@@ -105,7 +88,6 @@ def collect_overlap_data(wfs, configs, energy, transforms):
             / nconfig
         )
 
-        ## make it symmetric
         for k in ["dp", "dp2", "dpH"]:
             weighted_dat[(k, wfi)] += weighted_dat[(k, wfi)].transpose((0, 2, 1))
             weighted_dat[(k, wfi)][:, wfi, wfi] /= 2
@@ -139,14 +121,12 @@ def sample_overlap_worker(
 
         for n in range(nsteps):
             for e in range(nelec):  # a sweep
-                # Propose move
                 grads = [np.real(wf.gradient(e, configs.electron(e)).T) for wf in wfs]
                 grad = mc.limdrift(np.mean(grads, axis=0))
                 gauss = np.random.normal(scale=np.sqrt(tstep), size=(nconf, 3))
                 newcoorde = configs.configs[:, e, :] + gauss + grad * tstep
                 newcoorde = configs.make_irreducible(e, newcoorde)
 
-                # Compute reverse move
                 grads, vals, saved_values = list(
                     zip(*[wf.gradient_value(e, newcoorde) for wf in wfs])
                 )
@@ -155,7 +135,6 @@ def sample_overlap_worker(
                 forward = np.sum(gauss**2, axis=1)
                 backward = np.sum((gauss + tstep * (grad + new_grad)) ** 2, axis=1)
 
-                # Acceptance
                 t_prob = np.exp(1 / (2 * tstep) * (forward - backward))
                 wf_ratios = np.abs(vals) ** 2
                 log_values = np.real(np.array([wf.value()[1] for wf in wfs]))
@@ -165,16 +144,13 @@ def sample_overlap_worker(
                     t_prob * np.sum(wf_ratios * weights, axis=0) / weights.sum(axis=0)
                 )
                 accept = ratio > np.random.rand(nconf)
-                # block_avg["acceptance"][n] += accept.mean() / nelec
 
-                # Update wave function
                 configs.move(e, newcoorde, accept)
                 for wf, saved in zip(wfs, saved_values):
                     wf.updateinternals(
                         e, newcoorde, configs, mask=accept, saved_values=saved
                     )
 
-            # Collect rolling average
             weighted_dat, unweighted_dat = collect_overlap_data(
                 wfs, configs, energy, transforms
             )
@@ -193,10 +169,6 @@ def sample_overlap_worker(
         weighted.append(weighted_block)
         unweighted.append(unweighted_block)
 
-    # here we modify the data so that it's a dictionary of lists of arrays for weighted
-    # and a dictionary of arrays for unweighted
-    # Access weighted as weighted[quantity][block, ...]
-    # Access unweighted as unweighted[quantity][block,...]
     weighted = invert_list_of_dicts(weighted)
     unweighted = invert_list_of_dicts(unweighted)
 
@@ -461,42 +433,11 @@ def find_move_from_line(
     energy_weights=None,
     max_norm_deviation=0.2,
 ):
-    """
-    Given the data from correlated sampling, find the best move.
-
-    Return:
-    cost function
-    xmin estimation
-    """
-    N = np.abs(data["overlap"].diagonal(axis1=1, axis2=2))
-    Nij = np.asarray([np.sqrt(np.outer(a, a)) for a in N])
-    nwf = data["energy"].shape[-1]
-    if energy_weights is None:
-        energy_weights = np.ones(nwf) / nwf
-
-    energy = data["energy"] / Nij
-    overlap = data["overlap"]
-    # print("energy cost", np.sum(energy.diagonal(axis1=1,axis2=2),axis=1))
-    # print("overlap cost",np.sum(np.triu(overlap**2,1),axis=(1,2)) )
-    # print("offdiagonal_energy", energy)
-    # print("norm",np.einsum('ijj->i', (overlap-1)**2 ))
-    cost = (
-        np.einsum("i,nii->n", energy_weights, energy)
-        + overlap_penalty * np.sum(np.triu(overlap**2, 1), axis=(1, 2))
-        + np.sum(lagrange_multiplier * np.triu(overlap, 1), axis=(1, 2))
-        + offdiagonal_energy_penalty * np.sum(np.triu(energy**2, 1), axis=(1, 2))
-        + norm_penalty * np.einsum("ijj->i", (overlap - 1) ** 2)
-    )
-
-    # good_norms = np.prod(np.einsum('ijj->ij',np.abs(overlap-1) < max_norm_deviation),axis=1)
-    # print("good norms", good_norms, 'cost', cost[good_norms])
-    xmin = linemin.stable_fit(x, cost)
-    return xmin, cost
+    pass
 
 
 def direct_move(grad, N=40, max_tstep=0.1):
-    x = np.linspace(0, max_tstep, N)
-    return [[-delta * g for g in grad] for delta in x], x
+    pass
 
 
 def optimize(
@@ -518,108 +459,7 @@ def optimize(
     npartitions=0,
     n_line_min=10,
 ):
-    """
-
-    norm_penalty:
-       decrease this if the optimization seems to get 'stuck' (xmin is often zero), and the normalization is fixed to very close to 1 for all wave functions.
-    """
-    parameters = [
-        transform.serialize_parameters(wf.parameters)
-        for transform, wf in zip(transforms, wfs)
-    ]
-    if vmc_options is None:
-        vmc_options = {"nblocks": 10, "nsteps": 40}
-    data = {}
-    for k in ["energy", "parameters", "norm", "overlap", "energy_error"]:
-        data[k] = []
-    for step in range(nsteps):
-        data_weighted, data_unweighted, configs = sample_overlap(
-            wfs,
-            configs,
-            energy,
-            transforms,
-            client=client,
-            npartitions=npartitions,
-            **vmc_options,
-        )
-        avg, error = average(data_weighted, data_unweighted)
-        print("energy", avg["total"], error["total"])
-        terms = collect_terms(avg, error)
-        print("norm", terms["norm"])
-        print("overlap", terms["overlap"][0, 1])
-        derivative = objective_function_derivative(
-            terms,
-            overlap_penalty,
-            norm_penalty,
-            offdiagonal_energy_penalty,
-            lagrange_multiplier,
-            energy_weights,
-        )
-        derivative_conditioned = [
-            d / (terms[("condition", i)] + condition_epsilon)
-            for i, d in enumerate(derivative)
-        ]
-        print("|gradient|", [np.linalg.norm(d) for d in derivative_conditioned])
-
-        line_parameters, x = direct_move(
-            derivative_conditioned, N=n_line_min, max_tstep=max_tstep
-        )
-        for line_p in line_parameters:
-            for p, p0 in zip(line_p, parameters):
-                p += p0
-
-        correlated_data = correlated_sampling(
-            wfs,
-            configs,
-            energy,
-            transforms,
-            line_parameters,
-            client=client,
-            npartitions=npartitions,
-        )
-        xmin, cost = find_move_from_line(
-            x,
-            correlated_data,
-            overlap_penalty,
-            norm_penalty,
-            offdiagonal_energy_penalty,
-            lagrange_multiplier,
-            energy_weights,
-        )
-        print("line search", x, cost)
-        print("choosing to move", xmin)
-        parameters = [p - xmin * d for p, d in zip(parameters, derivative_conditioned)]
-        for wf, transform, parm in zip(wfs, transforms, parameters):
-            for k, it in transform.deserialize(wf, parm).items():
-                wf.parameters[k] = it
-
-        data = {
-            "energy": avg["total"],
-            "energy_error": error["total"],
-            "norm": terms["norm"],
-            "overlap": terms["overlap"],
-            "max_tstep": max_tstep,
-            "line_x": x,
-            "line_cost": cost,
-            "line_xmin": xmin,
-        }
-        for i, parm in enumerate(parameters):
-            data[f"parameters_{i}"] = parm
-            data[f"gradient_{i}"] = derivative_conditioned[i]
-
-        hdf_save(
-            hdf_file,
-            data,
-            {
-                "condition_epsilon": condition_epsilon,
-                "nconfig": configs.configs.shape[0],
-                "overlap_penalty": overlap_penalty,
-                "norm_penalty": norm_penalty,
-                "offdiagonal_energy_penalty": offdiagonal_energy_penalty,
-                "energy_weights": energy_weights,
-            },
-            wfs,
-        )
+    pass
 
 
 class AdamMove:
@@ -649,60 +489,4 @@ def optimize_adam(
     alpha=0.01,
     beta1=0.9,
 ):
-    adam = AdamMove(alpha=alpha, beta1=beta1)
-    parameters = [
-        transform.serialize_parameters(wf.parameters)
-        for transform, wf in zip(transforms, wfs)
-    ]
-    m_adam = [np.zeros_like(x) for x in parameters]
-    v_adam = [np.zeros_like(x) for x in parameters]
-    data = {}
-    for k in ["energy", "parameters", "norm", "overlap", "energy_error"]:
-        data[k] = []
-    for step in range(nsteps):
-        data_weighted, data_unweighted, configs = sample_overlap_worker(
-            wfs, configs, energy, transforms, nsteps=10, nblocks=40
-        )
-        avg, error = average(data_weighted, data_unweighted)
-        print("energy", avg["total"], error["total"])
-        terms = collect_terms(avg, error)
-        print("norm", terms["norm"])
-        print("overlap", terms["overlap"][0, 1])
-        derivative = objective_function_derivative(terms, penalty)
-        derivative_conditioned = [
-            d / np.sqrt(condition.diagonal())
-            for d, condition in zip(derivative, terms["condition"])
-        ]
-        print("|gradient|", [np.linalg.norm(d) for d in derivative_conditioned])
-
-        adam_moves = [
-            adam.update(g, m, v, step + 1)
-            for g, m, v in zip(derivative_conditioned, m_adam, v_adam)
-        ]
-        m_adam = [move[1] for move in adam_moves]
-        v_adam = [move[2] for move in adam_moves]
-        parameters = [parm + move[0] for parm, move in zip(parameters, adam_moves)]
-        print("parameters", [param.real.round(3) for param in parameters])
-        for wf, transform, parm in zip(wfs, transforms, parameters):
-            for k, it in transform.deserialize(wf, parm).items():
-                wf.parameters[k] = it
-
-        data = {
-            "energy": avg["total"],
-            "energy_error": error["total"],
-            "norm": terms["norm"],
-            "overlap": terms["overlap"][0, 1],
-        }
-        for i, parm in enumerate(parameters):
-            data[f"parameters_{i}"] = parm
-
-        hdf_save(
-            hdf_file,
-            data,
-            {
-                "alpha": alpha,
-                "beta1": beta1,
-                "nconfig": configs.configs.shape[0],
-                "penalty": penalty,
-            },
-        )
+    pass

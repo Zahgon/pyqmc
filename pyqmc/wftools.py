@@ -1,16 +1,3 @@
-# MIT License
-#
-# Copyright (c) 2019-2024 The PyQMC Developers
-#
-# Permission is hereby granted, free of charge, to any person obtaining a copy
-# of this software and associated documentation files (the "Software"), to deal
-# in the Software without restriction, including without limitation the rights
-# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-# copies of the Software, and to permit persons to whom the Software is
-# furnished to do so, subject to the following conditions:
-#
-# The above copyright notice and this permission notice shall be included in all
-# copies or substantial portions of the Software.
 
 from pyqmc.wf import three_body_jastrow
 import pyqmc.wf.slater as slater
@@ -134,10 +121,7 @@ def generate_jastrow(mol, jax=False, ion_cusp=None, na=4, nb=3, rcut=None, cusp_
 
 
 def generate_jastrow3(mol, na=4, nb=3, rcut=None):
-    abasis, bbasis = default_jastrow_basis(mol, False, na, nb, rcut)
-    wf = three_body_jastrow.ThreeBodyJastrow(mol, abasis, bbasis)
-    to_opt = {"ccoeff": np.ones(wf.parameters["ccoeff"].shape).astype(bool)}
-    return wf, to_opt
+    pass
 
 
 def generate_gps_jastrow(mol, Xsupport=None, optimize_Xsupport=True):
@@ -159,13 +143,7 @@ def generate_gps_jastrow(mol, Xsupport=None, optimize_Xsupport=True):
 
 
 def generate_sj(mol, mf, optimize_orbitals=False, twist=0, **jastrow_kws):
-    wf1, to_opt1 = generate_slater(mol, mf, optimize_orbitals, twist)
-    wf2, to_opt2 = generate_jastrow(mol, **jastrow_kws)
-    wf = multiplywf.MultiplyWF(wf1, wf2)
-    to_opt = {"wf1" + x: opt for x, opt in to_opt1.items()}
-    to_opt.update({"wf2" + x: opt for x, opt in to_opt2.items()})
-
-    return wf, to_opt
+    pass
 
 
 def generate_wf(
@@ -243,35 +221,4 @@ def read_wf(wf, wf_file):
 
 
 def read_superposition(mol, mf, wf_files, coeffs, mc=None):
-    """Generate a wf that is a linear superposition of the given wfs with the given coefficients
-
-    Typical usage:
-
-    .. code-block:: python
-
-       wf_coeffs = 1/np.sqrt(2)*np.ones(2)
-       wf_files = ["wf1.chk", "wf2.chk"]
-       wf, to_opt = pyqmc.wftools.generate_superposewf(mol, mf, wf_files, wf_coeffs, mc)
-
-    :param mol: The molecule or cell
-    :type mol: pyscf Mole or Cell
-    :param mf: a pyscf mean-field object
-    :type mf: Any mean-field object that Slater can read
-    :param mc: A CAS object (optional) for multideterminant wave functions.
-    :param wf_files: A list of HDF5 files with "wf" key. The parameters in this file will be read into the wave function in-place
-    :param coefs: A list of superposition coefficients
-    :type coefs: list of complex
-    :type wf_files: list of string
-    :rtype: A superposition of (multi) Slater-Jastrow wave functions object
-    :return: to_opt"""
-
-    wfs = []
-    to_opt = {}
-    for iwf, wf_file in enumerate(wf_files):
-        wf_tmp, to_opt_tmp = generate_wf(mol, mf, mc=mc)
-        wf_tmp = read_wf(wf_tmp, wf_file)
-        wfs.append(wf_tmp)
-        for k, v in to_opt_tmp.items():
-            to_opt[f"wf{iwf}" + k] = v
-    wf = addwf.AddWF(coeffs, wfs)
-    return wf, to_opt
+    pass

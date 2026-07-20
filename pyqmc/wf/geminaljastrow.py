@@ -1,16 +1,3 @@
-# MIT License
-#
-# Copyright (c) 2019-2024 The PyQMC Developers
-#
-# Permission is hereby granted, free of charge, to any person obtaining a copy
-# of this software and associated documentation files (the "Software"), to deal
-# in the Software without restriction, including without limitation the rights
-# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-# copies of the Software, and to permit persons to whom the Software is
-# furnished to do so, subject to the following conditions:
-#
-# The above copyright notice and this permission notice shall be included in all
-# copies or substantial portions of the Software.
 
 import numpy as np
 import pyqmc.gpu as gpu
@@ -19,32 +6,6 @@ import pyqmc.pbc.supercell
 
 
 class GeminalJastrow:
-    r"""
-    Jastrow factor defined by Casula, Attaccalite, and Sorella, J. Chem. Phys. 121, 7110 (2004); https://doi.org/10.1063/1.1794632
-
-    .. math:: J_G(\mathbf{R}) = \sum_{i\ne j} \sum_{mn} \tilde g_{mn} \chi_m(\mathbf{r}_i) \chi_n(\mathbf{r}_j)
-
-    :math:`\chi_m(\mathbf{r})` is a set of basis orbitals.
-
-    We can split the sum over all :math:`i, j` into two sums over all pairs :math:`i<j` (the second term exchanges all pairs of particles from the first, :math:`\mathbf{r}_i \leftrightarrow \mathbf{r}_j`)
-
-    .. math:: J_G(\mathbf{R}) =
-        \underbrace{\sum_{i< j} \sum_{mn} \tilde g_{mn} \chi_m(\mathbf{r}_i) \chi_n(\mathbf{r}_j)}_{J_G^1(\mathbf{R})}
-      + \underbrace{\sum_{i< j} \sum_{mn} \tilde g_{mn} \chi_m(\mathbf{r}_j) \chi_n(\mathbf{r}_i)}_{J_G^2(\mathbf{R})}
-
-    Reordering the product in :math:`J_G^2` and reindexing :math:`m\leftrightarrow n` yields
-
-    .. math:: J_G^2(\mathbf{R}) = \sum_{i< j} \sum_{mn} \tilde g_{nm} \chi_m(\mathbf{r}_i) \chi_n(\mathbf{r}_j),
-
-    showing that exchanging two electrons is equivalent to exchanging the indices of :math:`\tilde g_{mn}`.
-    The coefficient matrix :math:`\tilde g_{mn}` has extra degrees of freedom: only the symmetric part contributes.
-
-    .. math:: J_G(\mathbf{R}) = \sum_{i< j} \sum_{mn} (\tilde g_{mn}+\tilde g_{nm}) \chi_m(\mathbf{r}_i) \chi_n(\mathbf{r}_j)
-
-    .. math:: J_G(\mathbf{R}) = \sum_{i< j} \sum_{m\le n} g_{mn} [\chi_m(\mathbf{r}_i) \chi_n(\mathbf{r}_j) + \chi_n(\mathbf{r}_i) \chi_m(\mathbf{r}_j)]
-
-    The independent parameters are :math:`g_{mn} = \tilde g_{mn} + \tilde g_{nm}, \; m \le n`.
-    """
 
     def __init__(self, mol, orbitals=None, eval_gto_precision=None):
         if orbitals is None:
@@ -72,8 +33,6 @@ class GeminalJastrow:
         Initializes the 2D array :math:`g_{mn}` from the 1D parameter vector
         """
         nconf, self.nelec = configs.configs.shape[:2]
-        # shape of arrays:
-        # ao_val: (nconf, nelec, nbasis)
         aos = self.orbitals.aos("GTOval_sph", configs)
         self.ao_val = aos.reshape(nconf, self.nelec, aos.shape[-1])
         self.gcoeff = gpu.cp.zeros((aos.shape[-1], aos.shape[-1]))
@@ -133,7 +92,6 @@ class GeminalJastrow:
         :parameter int e: electron index
 
         """
-        # `...` is for derivatives
         curr_val = gpu.cp.einsum(
             "mn, ...cm, cjn -> ...c",
             self.gcoeff,
@@ -179,9 +137,6 @@ class GeminalJastrow:
         .. math:: \nabla_e^2 e^{J_G(\mathbf{R})} / e^{J_G(\mathbf{R})} = \nabla_e^2 J_G + |\nabla_e J_G|^2
         """
         ao = self.orbitals.aos("GTOval_sph_deriv2", epos)[0][1:]
-        #ao = gpu.cp.concatenate(
-        #    [ao[1:4, ...], ao[[4, 7, 9], ...].sum(axis=0, keepdims=True)], axis=0
-        #)
         deriv = self._compute_value(ao, self.ao_val, e)
         grad = deriv[:3]
         lap3 = gpu.cp.einsum("dc,dc->c", grad, grad)
@@ -218,7 +173,6 @@ class GeminalJastrow:
         new_ao_val = aos.reshape(
             len(curr_val), *epos.configs.shape[1:-1], aos.shape[-1]
         )
-        # `...` is for extra dimension for ECP aux coordinates
         new_val = gpu.cp.einsum(
             "mn, c...m, cjn -> c...",
             self.gcoeff,
@@ -236,52 +190,8 @@ class GeminalJastrow:
         return gpu.asnumpy(gpu.cp.exp((new_val.T - curr_val).T)), new_ao_val
 
     def testvalue_many(self, e_, epos, mask=None):
-        r"""
-        .. math:: \sum_{m\le n} \sum_{i<e} g_{mn} \chi_m(\mathbf{r}'_e) \chi_n(\mathbf{r}_i)
-                             + \sum_{e<j} g_{mn} \chi_n(\mathbf{r}'_e) \chi_m(\mathbf{r}_j)
-                 -\left(\sum_{m\le n} \sum_{i<e} g_{mn} \chi_m(\mathbf{r}_e) \chi_n(\mathbf{r}_i)
-                             + \sum_{e<j} g_{mn} \chi_n(\mathbf{r}_e) \chi_m(\mathbf{r}_j)\right)
-        """
-        if mask is None:
-            mask = [True] * self.ao_val.shape[0]
-        aos = self.orbitals.aos("GTOval_sph", epos, mask=mask)[0]
-        new_ao_val = aos.reshape(
-            len(aos), *epos.configs.shape[1:-1], aos.shape[-1]
-        )
-        masked_ao_val = self.ao_val[mask]
-
-        out = np.zeros((len(e_), aos.shape[0]))
-        for i, e in enumerate(e_):
-            curr_val = self._compute_value(masked_ao_val[:, e], masked_ao_val, e)
-            new_val = self._compute_value(new_ao_val, masked_ao_val, e)
-            out[i] =  gpu.asnumpy(gpu.cp.exp((new_val.T - curr_val).T))
-        return out.T
+        pass
 
 
 def make_pbc_supercell_for_gamma_aos(scell, S=None, **kwargs):
-    import pyscf.pbc.gto as gto
-
-    cell = scell.original_cell
-    if S is None:
-        S = scell.S
-    scale = np.abs(int(np.round(np.linalg.det(S))))
-    superlattice = np.dot(S, cell.lattice_vectors())
-    Rpts = pyqmc.pbc.supercell.get_supercell_copies(cell.lattice_vectors(), S)
-    atom = []
-    for name, xyz in cell._atom:
-        atom.extend([(name, xyz + R) for R in Rpts])
-
-    newcell = gto.Cell(
-        atom=atom,
-        a=superlattice,
-        unit="Bohr",
-        spin=cell.spin * scale,
-    )
-    for k in ["basis", "ecp", "exp_to_discard"]:
-        if k not in kwargs.keys() and k in cell.__dict__.keys():
-            kwargs[k] = cell.__dict__[k]
-    for k, v in kwargs.items():
-        newcell.__dict__[k] = v
-    newcell.build()
-    newsupercell = pyqmc.pbc.supercell.get_supercell(newcell, np.eye(3))
-    return newsupercell
+    pass

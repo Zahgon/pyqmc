@@ -1,16 +1,3 @@
-# MIT License
-#
-# Copyright (c) 2019-2024 The PyQMC Developers
-#
-# Permission is hereby granted, free of charge, to any person obtaining a copy
-# of this software and associated documentation files (the "Software"), to deal
-# in the Software without restriction, including without limitation the rights
-# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-# copies of the Software, and to permit persons to whom the Software is
-# furnished to do so, subject to the following conditions:
-#
-# The above copyright notice and this permission notice shall be included in all
-# copies or substantial portions of the Software.
 
 import numpy as np
 import h5py
@@ -46,11 +33,6 @@ def nodal_regularization(grad2, nodal_cutoff=1e-3):
 
 
 class StochasticReconfiguration:
-    """
-    This class works as an accumulator, but has an extra method 
-    that computes the change in parameters
-    given the averages given by avg() and __call__.
-    """
 
     def __init__(self, enacc, transform, nodal_cutoff=1e-3, eps=1e-1, inverse_strategy="pseudo_inverse"):
         """
@@ -164,10 +146,6 @@ class StochasticReconfiguration:
 
 
 class StochasticReconfigurationMultipleWF:
-    """
-    This class works as an accumulator, but has an extra method that computes the change in parameters
-    given the averages given by avg()
-    """
 
     def __init__(self, enacc, transforms, eps=1e-1):
         """

@@ -1,16 +1,3 @@
-# MIT License
-#
-# Copyright (c) 2019-2024 The PyQMC Developers
-#
-# Permission is hereby granted, free of charge, to any person obtaining a copy
-# of this software and associated documentation files (the "Software"), to deal
-# in the Software without restriction, including without limitation the rights
-# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-# copies of the Software, and to permit persons to whom the Software is
-# furnished to do so, subject to the following conditions:
-#
-# The above copyright notice and this permission notice shall be included in all
-# copies or substantial portions of the Software.
 
 import numpy as np
 import pyqmc.gpu as gpu
@@ -18,15 +5,6 @@ import pyqmc.wf.func3d as func3d
 
 
 class JastrowSpin:
-    r"""
-    1 body and 2 body jastrow factor
-
-            The Jastrow form is :math:`e^{U(R)}`, where
-
-        .. math::  U(R) = \sum_{I, i, k} c^{a}_{Ik\sigma(i)} a_{k}(r_{Ii}) + \sum_{i,j,l} c^{b}_{l\sigma(i)\sigma(j)} b_{l}(r_{ij})
-
-
-    """
 
     def __init__(self, mol, a_basis, b_basis):
         r"""
@@ -73,7 +51,6 @@ class JastrowSpin:
             self._a_partial[e] = self._a_update(e, epos, notmask)
             self._b_partial[e], _ = self._b_update(e, epos, notmask)
 
-        # electron-electron distances
         nup = self._mol.nelec[0]
         d_upup, ij = configs.dist.dist_matrix(configs.configs[:, :nup])
         d_updown = configs.dist.pairwise(
@@ -81,13 +58,11 @@ class JastrowSpin:
         ).reshape(nconf, -1, 3)
         d_downdown, ij = configs.dist.dist_matrix(configs.configs[:, nup:])
 
-        # Update bvalues according to spin case
         for j, d in enumerate([d_upup, d_updown, d_downdown]):
             d = gpu.cp.asarray(d)
             r = gpu.cp.linalg.norm(d, axis=-1)
             self._bvalues[:, :, j] = gpu.cp.sum(self.b_basis.value(d, r), axis=1)
 
-        # electron-ion distances
         di = gpu.cp.zeros((nelec, nconf, self._mol.natm, 3))
         for e in range(nelec):
             di[e] = gpu.cp.asarray(
@@ -95,7 +70,6 @@ class JastrowSpin:
             )
         ri = gpu.cp.linalg.norm(di, axis=-1)
 
-        # Update avalues according to spin case
         avals = self.a_basis.value(di, ri)
         self._avalues[:, :, :, 0] = gpu.cp.sum(avals[:nup], axis=0)
         self._avalues[:, :, :, 1] = gpu.cp.sum(avals[nup:], axis=0)
@@ -179,32 +153,7 @@ class JastrowSpin:
         return b_partial_e, bvals
 
     def _b_update_many(self, e, epos, mask, spin):
-        r"""
-        Compute the update to b for each electron moving to epos.
-
-          Calculate b (e-e) partial sums for electron e
-        _b_partial_e is the array :math:`B^p_{ils} = \sum_s b_l(r^i_{es}`, with e fixed; :math:`s` indexes over :math:`\uparrow` (:math:`\alpha`) and :math:`\downarrow` (:math:`\beta`) sums, not including electron e.
-          :math:`i` is the configuration index.
-          Args:
-              e: fixed electron index
-              epos: configs object for electron e
-              mask: mask over configs axis, only return values for configs where mask==True. b_partial_e might have a smaller configs axis than epos, _configscurrent, and _b_partial because of the mask.
-        """
-        nup = self._mol.nelec[0]
-        d = gpu.cp.asarray(
-            epos.dist.dist_i(self._configscurrent.configs[mask], epos.configs[mask])
-        )
-        r = gpu.cp.linalg.norm(d, axis=-1)
-        b_partial_e = gpu.cp.zeros(
-            (e.shape[0], *r.shape[:-1], *self._b_partial.shape[2:])
-        )
-
-        bval = self.b_basis.value(d, r)
-        b_partial_e[..., 0] = bval[..., :nup, :].sum(axis=-2)
-        b_partial_e[..., 1] = bval[..., nup:, :].sum(axis=-2)
-        b_partial_e[..., spin] -= np.moveaxis(bval[..., e, :], -2, 0)
-
-        return b_partial_e
+        pass
 
     def _update_b_partial(self, e, epos, mask, savedbvals):
         r"""
@@ -251,7 +200,6 @@ class JastrowSpin:
         nconf, nelec = self._configscurrent.configs.shape[:2]
         nup = self._mol.nelec[0]
 
-        # Get e-e and e-ion distances
         not_e = np.arange(nelec) != e
         dnew = gpu.cp.asarray(
             epos.dist.dist_i(self._configscurrent.configs, epos.configs)[:, not_e]
@@ -262,7 +210,6 @@ class JastrowSpin:
 
         grad = gpu.cp.zeros((3, nconf))
 
-        # Check if selected electron is spin up or down
         eup = int(e < nup)
         edown = int(e >= nup)
 
@@ -282,7 +229,6 @@ class JastrowSpin:
         nconf, nelec = self._configscurrent.configs.shape[:2]
         nup = self._mol.nelec[0]
 
-        # Get e-e and e-ion distances
         not_e = np.arange(nelec) != e
         dnew = gpu.cp.asarray(
             epos.dist.dist_i(self._configscurrent.configs[:, not_e], epos.configs)
@@ -293,7 +239,6 @@ class JastrowSpin:
 
         grad = gpu.cp.zeros((3, nconf))
 
-        # Check if selected electron is spin up or down
         eup = int(e < nup)
         edown = int(e >= nup)
 
@@ -322,7 +267,6 @@ class JastrowSpin:
         nconf, nelec = self._configscurrent.configs.shape[:2]
         nup = self._mol.nelec[0]
 
-        # Get e-e and e-ion distances
         not_e = np.arange(nelec) != e
         dnew = gpu.cp.asarray(
             epos.dist.dist_i(self._configscurrent.configs, epos.configs)[:, not_e]
@@ -336,13 +280,11 @@ class JastrowSpin:
 
         grad = gpu.cp.zeros((3, nconf))
         lap = gpu.cp.zeros(nconf)
-        # a-value component
         agrad, alap = self.a_basis.gradient_laplacian(dinew, rinew)
         acoeff = self.parameters["acoeff"][:, :, edown]
         grad += gpu.cp.einsum("ab,cabx->xc", acoeff, agrad) # config, atom, basis, xyz
         lap += gpu.cp.einsum("ab,cabx->c", acoeff, alap)
         
-        # b-value component
         bgrad, blap = self.b_basis.gradient_laplacian(dnew, rnew) # (configs, electrons, basis, xyz)
         bcoeff = self.parameters["bcoeff"]
         grad += gpu.cp.einsum("b,cbx->xc", bcoeff[:, edown], bgrad[:, :nup-eup].sum(axis=1)) 
@@ -390,40 +332,7 @@ class JastrowSpin:
         return gpu.asnumpy(val), (aupdate, bupdate, savedbvals)
 
     def testvalue_many(self, e, epos, mask=None):
-        r"""
-        Compute the ratio :math:`\Psi_{\rm new}/\Psi_{\rm old}` for moving electrons in e to epos.
-
-        _avalues is the array for current configurations :math:`A_{Iks} = \sum_s a_{k}(r_{Is})` where :math:`s` indexes over :math:`\uparrow` (:math:`\alpha`) and :math:`\downarrow` (:math:`\beta`) sums.
-        _bvalues is the array for current configurations :math:`B_{ls} = \sum_s b_{l}(r_{s})` where :math:`s` indexes over :math:`\uparrow\uparrow` (:math:`\alpha_1 < \alpha_2`), :math:`\uparrow\downarrow` (:math:`\alpha, \beta`), and :math:`\downarrow\downarrow` (:math:`\beta_1 < \beta_2`)  sums.
-        The update for _avalues and _b_values from moving one electron only requires computing the new sum for that electron. The sums for the electron in the current configuration are stored in _a_partial and _b_partial.
-        deltaa = :math:`a_{k}(r_{Ie})`, indexing (atom, a_basis)
-        deltab = :math:`\sum_s b_{l}(r_{se})`, indexing (b_basis, spin s)
-        """
-        s = (e >= self._mol.nelec[0]).astype(int)
-        if mask is None:
-            mask = [True] * epos.configs.shape[0]
-
-        ratios = gpu.cp.zeros((epos.configs.shape[0], e.shape[0]))
-        for spin in [0, 1]:
-            ind = s == spin
-            deltaa = (
-                self._a_update(e[ind], epos, mask) - self._a_partial[e[ind]][:, mask]
-            )
-            deltab = (
-                self._b_update_many(e[ind], epos, mask, spin)
-                - self._b_partial[e[ind]][:, mask]
-            )
-            a_val = gpu.cp.einsum(
-                "...jk,jk->...", deltaa, self.parameters["acoeff"][..., spin]
-            )
-            b_val = gpu.cp.einsum(
-                "...jk,jk->...", deltab, self.parameters["bcoeff"][:, spin : spin + 2]
-            )
-            val = gpu.cp.exp(b_val + a_val)
-            if len(val.shape) == 2:
-                val = val.T
-            ratios[:, ind] = val
-        return gpu.asnumpy(ratios)
+        pass
 
     def pgradient(self):
         """Given the b sums, this is pretty trivial for the coefficient derivatives.
@@ -435,24 +344,4 @@ class JastrowSpin:
         }
 
     def u_components(self, rvec, r):
-        """Given positions rvec and their magnitudes r, returns
-        dictionaries of the one-body and two-body Jastrow components.
-        Dictionaries are the spin components of U summed across the basis;
-        one-body also returns U for different atoms."""
-        u_onebody = {"up": [], "dn": []}
-        rvec = gpu.cp.asarray(rvec)
-        r = gpu.cp.asarray(r)
-        a_value = self.a_basis.value(rvec, r)
-        acoeff = self.parameters["acoeff"]
-        # abc = atom, basis, config
-        u_onebody["up"], u_onebody["dn"] = gpu.cp.einsum("abs,cb->sca", acoeff, a_value)
-
-        u_twobody = {"upup": [], "updn": [], "dndn": []}
-        b_value = self.b_basis.value(rvec, r)
-        bcoeff = self.parameters["bcoeff"][1:]
-        tmp = gpu.cp.einsum("bs,cb->sc", bcoeff, b_value)
-        u_twobody["upup"] = tmp[0]
-        u_twobody["updn"] = tmp[1]
-        u_twobody["dndn"] = tmp[2]
-
-        return u_onebody, u_twobody
+        pass

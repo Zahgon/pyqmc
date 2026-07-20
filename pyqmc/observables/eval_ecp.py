@@ -1,16 +1,3 @@
-# MIT License
-#
-# Copyright (c) 2019-2024 The PyQMC Developers
-#
-# Permission is hereby granted, free of charge, to any person obtaining a copy
-# of this software and associated documentation files (the "Software"), to deal
-# in the Software without restriction, including without limitation the rights
-# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-# copies of the Software, and to permit persons to whom the Software is
-# furnished to do so, subject to the following conditions:
-#
-# The above copyright notice and this permission notice shall be included in all
-# copies or substantial portions of the Software.
 
 import numpy as np
 import copy
@@ -18,25 +5,7 @@ import scipy.spatial.transform
 import functools
 
 def ecp(mol, configs, wf, threshold, naip=None):
-    """
-    :returns: ECP value, summed over all the electrons and atoms.
-    """
-    nconf, nelec = configs.configs.shape[0:2]
-    ecp_tot = np.zeros(nconf, dtype=wf.dtype)
-    if mol._ecp != {}:
-        for e in range(nelec):
-            ecp_en = np.zeros(nconf, dtype=wf.dtype)
-            ecp_local = np.zeros(nconf)
-            for atom in mol._atom:
-                if atom[0] in mol._ecp.keys():
-                    ecp_ret = ecp_ea(mol, configs, wf, e, atom, threshold, naip)
-                    ecp_en += ecp_ret['total']
-                    ecp_local += ecp_ret['local']
-                    #print(atom, ecp_ret['ratio'])
-            ecp_tot+=ecp_en
-            #print('ecp_energy', e, ecp_en.round(4))
-            #print("ecp local", e, ecp_local)
-    return ecp_tot
+    pass
 
 
 def compute_tmoves(mol, configs, wf, e, threshold, tau, naip=None):
@@ -58,8 +27,6 @@ def compute_tmoves(mol, configs, wf, e, threshold, tau, naip=None):
     else:
         return {"ratio": np.ones((nconfig, 0)), "weight": np.zeros((nconfig, 0))}
 
-    # we want to make a data set which is a list of possible positions, the wave function
-    # ratio, and the masks for each
     summed_data = []
     nconfig = configs.configs.shape[0]
     for d in data:
@@ -98,26 +65,21 @@ def ecp_ea(mol, configs, wf, e, atom, threshold, naip=None):
     masked_v_l = v_l[mask]
     masked_v_l[:, :-1] /= prob[mask, np.newaxis]
 
-    # Use masked objects internally
     r_ea = r_ea[mask]
     r_ea_vec = r_ea_vec[mask]
     P_l, r_ea_i = get_P_l(r_ea, r_ea_vec, l_list, naip)
 
-    # Note: epos_rot is not just apos+r_ea_i because of the boundary;
-    # positions of the samples are relative to the electron, not atom.
     epos_rot = np.repeat(
         configs.configs[:, e, :][:, np.newaxis, :], P_l.shape[1], axis=1
     )
     epos_rot[mask] = (configs.configs[mask, e, :] - r_ea_vec)[:, np.newaxis] + r_ea_i
     epos = configs.make_irreducible(e, epos_rot, mask)
 
-    # Avoid calling wf.testvalue() when epos.configs is empty
     if np.any(mask):
         ratio = wf.testvalue(e, epos, mask)[0]
     else:
         ratio = np.zeros(P_l.shape[:2])
 
-    # Compute local and non-local parts
     ecp_val[mask] = np.einsum("ij,ik,ijk->i", ratio, masked_v_l, P_l)
     ecp_val += v_l[:, -1]  # local part
     return {
@@ -166,7 +128,6 @@ def generate_ecp_functors(coeffs):
         exponent = []
         coefficient = []
         for n, expand in enumerate(c[1]):
-            # print("r",n-2,"coeff",expand)
             for line in expand:
                 rn.append(n - 2)
                 exponent.append(line[0])
@@ -176,11 +137,6 @@ def generate_ecp_functors(coeffs):
 
 
 class rnExp:
-    r"""
-    v_l object.
-
-    :math:`cr^{n-2}\cdot\exp(-er^2)`
-    """
 
     def __init__(self, n, e, c):
         self.n = np.asarray(n)
@@ -242,7 +198,6 @@ def get_P_l(r_ea, r_ea_vec, l_list, naip=None):
     rdotR /= r_ea[:, np.newaxis] * np.linalg.norm(r_ea_i, axis=-1)
 
     P_l_val = np.zeros((nconf, naip, len(l_list)))
-    # already included the factor (2l+1), and the integration weights here
     for l in l_list:
         P_l_val[:, :, l] = (2 * l + 1) * P_l(rdotR, l) * weights[np.newaxis]
     return P_l_val, r_ea_i
@@ -277,7 +232,6 @@ def generate_quadrature_grids():
     All the grids in the Mitas paper are hard-coded here.
     Returns a dictionary whose keys are naip (number of auxiliary points) and whose values are tuples of arrays (points, weights)
     """
-    # Generate in Cartesian grids for octahedral symmetry
     octpts = np.mgrid[-1:2, -1:2, -1:2].reshape(3, -1).T
     nonzero_count = np.count_nonzero(octpts, axis=1)
     OA = octpts[nonzero_count == 1]
@@ -290,7 +244,6 @@ def generate_quadrature_grids():
     OABC = np.concatenate([OAB, OC], axis=0)
     OABCD = np.concatenate([OABC, OD], axis=0)
 
-    # Generate in spherical grids for octahedral symmetry
     def sphere(t_, p_):
         s = np.sin(t_)
         return s * np.cos(p_), s * np.sin(p_), np.cos(t_)

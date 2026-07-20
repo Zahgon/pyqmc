@@ -1,16 +1,3 @@
-# MIT License
-#
-# Copyright (c) 2019-2024 The PyQMC Developers
-#
-# Permission is hereby granted, free of charge, to any person obtaining a copy
-# of this software and associated documentation files (the "Software"), to deal
-# in the Software without restriction, including without limitation the rights
-# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-# copies of the Software, and to permit persons to whom the Software is
-# furnished to do so, subject to the following conditions:
-#
-# The above copyright notice and this permission notice shall be included in all
-# copies or substantial portions of the Software.
 
 import numpy as np
 import pyqmc.gpu as gpu
@@ -32,23 +19,19 @@ In the future, this could apply to orbitals of a given point group symmetry, for
 
 
 def get_wrapphase_real(x):
-    return (-1) ** np.round(x / np.pi)
+    pass
 
 
 def get_wrapphase_complex(x):
-    return np.exp(1j * x)
+    pass
 
 
 def get_complex_phase(x):
-    return x / np.abs(x)
+    pass
 
 
 def mol_eval_gto(mol, evalstr, primcoords):
-    aos = mol.eval_gto(evalstr, primcoords)
-    if "deriv2" in evalstr:
-        aos[4] += aos[7] + aos[9]
-        aos = aos[:5]
-    return aos
+    pass
 
 
 class MoleculeOrbitalEvaluator:
@@ -99,28 +82,10 @@ class MoleculeOrbitalEvaluator:
 
 
 def cell_eval_gto(orb_evaluator, evalstr, primcoords):
-    aos = pyscf.pbc.gto.eval_gto.eval_gto(
-        orb_evaluator._cell,
-        evalstr,
-        primcoords,
-        kpts=orb_evaluator._kpts,
-        Ls=orb_evaluator.Ls,
-    )
-    aos = np.asarray(aos)
-    if "deriv2" in evalstr:
-        aos[:, 4] += aos[:, 7] + aos[:, 9]
-        aos = aos[:, :5]
-    return aos
+    pass
 
 
 class PBCOrbitalEvaluatorKpoints:
-    """
-    Evaluate orbitals from a PBC object.
-    cell is expected to be one made with make_supercell().
-    mo_coeff should be in [spin][k][ao,mo] order
-    kpts should be a list of the k-points corresponding to mo_coeff
-
-    """
 
     def __init__(self, cell, mo_coeff=None, kpts=None, eval_gto_precision=None, evaluate_orbitals_with="pyscf"):
         """
@@ -192,7 +157,6 @@ class PBCOrbitalEvaluatorKpoints:
             kdotR = np.linalg.multi_dot(
                 (self._kpts, self._cell.lattice_vectors().T, wrap.T)
             )
-            # k, coordinate
             wrap_phase = self.get_wrapphase(kdotR)
             ao = gpu.cp.einsum("k...,k...a->k...a", wrap_phase, ao)
         if len(ao.shape) == 4:  # if derivatives are included
@@ -240,23 +204,4 @@ class PBCOrbitalEvaluatorKpoints:
 
 
 def _estimate_rcut(cell, eval_gto_precision):
-    """
-    Returns the cutoff raidus, above which each shell decays to a value less than the
-    required precsion
-    """
-    vol = cell.vol
-    weight_penalty = vol  # ~ V[r] * (vol/ngrids) * ngrids
-    init_rcut = pyscf.pbc.gto.cell.estimate_rcut(cell, precision=eval_gto_precision)
-    precision = eval_gto_precision / max(weight_penalty, 1)
-    rcut = []
-    for ib in range(cell.nbas):
-        l = cell.bas_angular(ib)
-        es = cell.bas_exp(ib)
-        cs = abs(cell._libcint_ctr_coeff(ib)).max(axis=1)
-        norm_ang = ((2 * l + 1) / (4 * np.pi)) ** 0.5
-        fac = 2 * np.pi / vol * cs * norm_ang / es / precision
-        r = init_rcut
-        for _ in range(2):
-            r = (np.log(fac * r ** (l + 1) + 1.0) / es) ** 0.5
-        rcut.append(r.max())
-    return np.array(rcut)
+    pass

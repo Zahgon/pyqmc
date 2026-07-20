@@ -1,16 +1,3 @@
-# MIT License
-#
-# Copyright (c) 2019-2024 The PyQMC Developers
-#
-# Permission is hereby granted, free of charge, to any person obtaining a copy
-# of this software and associated documentation files (the "Software"), to deal
-# in the Software without restriction, including without limitation the rights
-# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-# copies of the Software, and to permit persons to whom the Software is
-# furnished to do so, subject to the following conditions:
-#
-# The above copyright notice and this permission notice shall be included in all
-# copies or substantial portions of the Software.
 
 import numpy as np
 import pyqmc.gpu as gpu
@@ -30,25 +17,17 @@ def sherman_morrison_row(e, inv, vec):
 
 
 def get_complex_phase(x):
-    return x / np.abs(x)
+    pass
 
 
 class JoinParameters:
-    """
-    This class provides a dict-like interface that actually references
-    other dictionaries in the background.
-    If keys collide, then the first dictionary that matches the key will be returned.
-    However, some bad things may happen if you have colliding keys.
-    """
 
     def __init__(self, dicts):
         self.data = {}
         self.data = dicts
 
     def find_i(self, idx):
-        for i, d in enumerate(self.data):
-            if idx in d:
-                return i
+        pass
 
     def __setitem__(self, idx, value):
         i = self.find_i(idx)
@@ -95,62 +74,6 @@ def sherman_morrison_ms(e, inv, vec):
 
 
 class Slater:
-    r"""
-    A multi-determinant wave function object initialized
-    via an SCF calculation.
-
-    How to use with hci
-
-    .. code-block:: python
-
-        cisolver = pyscf.hci.SCI(mol)
-        cisolver.select_cutoff=0.1
-        nmo = mf.mo_coeff.shape[1]
-        nelec = mol.nelec
-        h1 = mf.mo_coeff.T.dot(mf.get_hcore()).dot(mf.mo_coeff)
-        h2 = pyscf.ao2mo.full(mol, mf.mo_coeff)
-        e, civec = cisolver.kernel(h1, h2, nmo, nelec, verbose=4)
-        cisolver.ci = civec[0]
-        wf = pyqmc.slater.Slater(mol, mf, cisolver, tol=0.1)
-
-    How to use with CASCI/CASSCF
-
-    .. code-block:: python
-
-        cell, mf = pyq.recover_pyscf(scf_checkfile, cancel_outputs=False)
-        mc = mcscf.CASCI(mf, 2, 2)
-        mc.kernel()
-        wf = pyqmc.slater.Slater(mol, mf, mc, tol=0.1)
-
-    To use saved results, attributes of CASCI/CASSCF objects need to be saved
-
-    .. code-block:: python
-
-        cell, mf = pyq.recover_pyscf(scf_checkfile, cancel_outputs=False)
-
-        mc = mcscf.CASCI(mf, 2, 2)
-        mc.kernel()
-        with h5py.File(casci_checkfile, "a") as f:
-            f.create_group("ci")
-            f["ci/nelecas"] = list(mc.nelecas)
-            f["ci/ci"] = mc.ci
-            f["ci/ncas"] = mc.ncas
-            f["ci/mo_coeff"] = mc.mo_coeff
-
-        mc = mcscf.CASSCF(mf, 2, 2)
-        mc.chkfile = casscf_checkfile # only CASSCF saves results
-        mc.kernel()
-        with h5py.File(casscf_checkfile, "a") as f:
-            f["mcscf/nelecas"] = list(mc.nelecas)
-            f["mcscf/ci"] = mc.ci
-
-    Note that when using CASCI/CASSCF, the ``mc`` object needs to have these four attributes:
-        * ``nelecas``: list of 2 ints
-        * ``ci``: :math:`(N_{\rm det}, N_{\rm det})` matrix of ci coefficients
-        * ``ncas``: int
-        * ``mo_coeff``: :math:`(N_{\rm AO}, N_{\rm AO})` array
-
-    """
 
     def __init__(
         self,
@@ -174,7 +97,6 @@ class Slater:
         self.tol = -1 if tol is None else tol
         self._mol = mol
         if hasattr(mc, "nelecas"):
-            # In case nelecas overrode the information from the molecule object.
             ncore = mc.ncore
             if not hasattr(ncore, "__len__"):
                 ncore = [ncore, ncore]
@@ -241,14 +163,12 @@ class Slater:
                 warnings.warn(
                     f"A wave function is zero. Found this proportion: {is_zero/nconf}"
                 )
-                # print(configs.configs[])
                 print(f"zero {is_zero/np.prod(compute.shape)}")
             self._inverse.append(gpu.cp.zeros(mo_vals.shape, dtype=mo_vals.dtype))
             for d in range(compute.shape[1]):
                 self._inverse[s][compute[:, d], d, :, :] = gpu.cp.linalg.inv(
                     mo_vals[compute[:, d], d, :, :]
                 )
-            # spin, Nconf, [ndet_up, ndet_dn], nelec, nelec
         return self.value()
 
     def updateinternals(self, e, epos, configs, mask=None, saved_values=None):
@@ -365,7 +285,6 @@ class Slater:
             self.parameters["det_coeff"],
             det_array,
         )
-        # curr_val = self.value()
 
         if len(numer.shape) == 3:
             denom = denom[gpu.cp.newaxis, :, gpu.cp.newaxis]
@@ -450,18 +369,7 @@ class Slater:
         return gpu.asnumpy(self._testrow(e, mo_vals, mask)), (ao, mo)
 
     def testvalue_many(self, e, epos, mask=None):
-        """return the ratio between the current wave function and the wave function if
-        electron e's position is replaced by epos for each electron"""
-        s = (e >= self._nelec[0]).astype(int)
-        ao = self.orbitals.aos(self._gtoval, epos, mask)
-        ratios = gpu.cp.zeros((epos.configs.shape[0], e.shape[0]), dtype=self.dtype)
-        for spin in [0, 1]:
-            ind = s == spin
-            mo = self.orbitals.mos(ao, spin)
-            mo_vals = mo[..., self._det_occup[spin]]
-            ratios[:, ind] = self._testrow(e[ind], mo_vals, mask, spin=spin)
-
-        return gpu.asnumpy(ratios)
+        pass
 
     def pgradient(self):
         r"""Compute the parameter gradient of Psi.
@@ -484,11 +392,9 @@ class Slater:
         """
         d = {}
 
-        # Det coeff
         curr_val = self.value()
         nonzero = curr_val[0] != 0.0
 
-        # dets[spin][ (phase,log), configuration, determinant]
         dets = (
             self._dets[0][:, :, self._det_map[0]],
             self._dets[1][:, :, self._det_map[1]],
@@ -513,7 +419,6 @@ class Slater:
 
             split, aos = self.orbitals.pgradient(ao, s)
             mos = gpu.cp.split(gpu.cp.arange(split[-1]), gpu.asnumpy(split).astype(int))
-            # Compute dj Diu/Diu
             nao = aos[0].shape[-1]
             nconf = aos[0].shape[0]
             nmo = int(split[-1])
@@ -527,7 +432,6 @@ class Slater:
                             col = occ.index(i)
                             deriv[det, :, :, i] = self._testcol(det, col, s, ao)
 
-            # now we reduce over determinants
             d[parm] = gpu.cp.zeros(deriv.shape[1:], dtype=curr_val[0].dtype)
             for di, coeff in enumerate(self.parameters["det_coeff"]):
                 whichdet = self._det_map[s][di]

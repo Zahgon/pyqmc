@@ -1,16 +1,3 @@
-# MIT License
-#
-# Copyright (c) 2019-2024 The PyQMC Developers
-#
-# Permission is hereby granted, free of charge, to any person obtaining a copy
-# of this software and associated documentation files (the "Software"), to deal
-# in the Software without restriction, including without limitation the rights
-# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-# copies of the Software, and to permit persons to whom the Software is
-# furnished to do so, subject to the following conditions:
-#
-# The above copyright notice and this permission notice shall be included in all
-# copies or substantial portions of the Software.
 
 import numpy as np
 import h5py
@@ -58,7 +45,6 @@ def collect_overlap_data(wfs, configs, pgrad):
     log_vals = np.real(log_vals)  # should already be real
     ref = np.max(log_vals, axis=0)
     save_dat = {}
-    # print('log_vals', log_vals)
     denominator = np.sum(np.exp(2 * (log_vals - ref)), axis=0)
     normalized_values = phase * np.exp(log_vals - ref)
     save_dat["overlap"] = np.einsum(  # shape (wf, wf)
@@ -72,11 +58,7 @@ def collect_overlap_data(wfs, configs, pgrad):
         normalized_values[-1].conj(),
         normalized_values / denominator,
     ) / len(ref)
-    # print("ratio", save_dat["overlap"].diagonal())
 
-    # Weight for quantities that are evaluated as
-    # int( f(X) psi_f^2 dX )
-    # since we sampled sum psi_i^2
     weight = np.exp(-2 * (log_vals[:, np.newaxis] - log_vals))
     weight = 1.0 / np.sum(weight, axis=1)
 
@@ -88,11 +70,7 @@ def collect_overlap_data(wfs, configs, pgrad):
 
 
 def construct_rho_gradient(grads, log_values):
-    total_grad = np.zeros_like(grads[0])
-    for g, v in zip(grads, log_values):
-        denominator = np.sum(np.exp(2 * np.real(log_values - v)))
-        total_grad += g / denominator
-    return total_grad
+    pass
 
 
 def sample_overlap_worker(wfs, configs, pgrad, nsteps, tstep=0.5):
@@ -106,14 +84,12 @@ def sample_overlap_worker(wfs, configs, pgrad, nsteps, tstep=0.5):
     block_avg["acceptance"] = np.zeros(nsteps)
     for n in range(nsteps):
         for e in range(nelec):  # a sweep
-            # Propose move
             grads = [np.real(wf.gradient(e, configs.electron(e)).T) for wf in wfs]
             grad = mc.limdrift(np.mean(grads, axis=0))
             gauss = np.random.normal(scale=np.sqrt(tstep), size=(nconf, 3))
             newcoorde = configs.configs[:, e, :] + gauss + grad * tstep
             newcoorde = configs.make_irreducible(e, newcoorde)
 
-            # Compute reverse move
             grads, vals, savedvals = list(
                 zip(*[wf.gradient_value(e, newcoorde) for wf in wfs])
             )
@@ -122,7 +98,6 @@ def sample_overlap_worker(wfs, configs, pgrad, nsteps, tstep=0.5):
             forward = np.sum(gauss**2, axis=1)
             backward = np.sum((gauss + tstep * (grad + new_grad)) ** 2, axis=1)
 
-            # Acceptance
             t_prob = np.exp(1 / (2 * tstep) * (forward - backward))
             wf_ratios = np.abs(vals) ** 2
             log_values = np.real(np.array([wf.value()[1] for wf in wfs]))
@@ -132,14 +107,12 @@ def sample_overlap_worker(wfs, configs, pgrad, nsteps, tstep=0.5):
             accept = ratio > np.random.rand(nconf)
             block_avg["acceptance"][n] += accept.mean() / nelec
 
-            # Update wave function
             configs.move(e, newcoorde, accept)
             for wf, saved in zip(wfs, savedvals):
                 wf.updateinternals(
                     e, newcoorde, configs, mask=accept, saved_values=saved
                 )
 
-        # Collect rolling average
         save_dat = collect_overlap_data(wfs, configs, pgrad)
         for k, it in save_dat.items():
             if k not in block_avg:
@@ -179,7 +152,6 @@ def sample_overlap(wfs, configs, pgrad, nblocks=10, nsteps=10, tstep=0.5):
     return_data = {}
     for block in range(nblocks):
         block_avg, configs = sample_overlap_worker(wfs, configs, pgrad, nsteps, tstep)
-        # Blocks stored
         for k, it in block_avg.items():
             if k not in return_data:
                 return_data[k] = np.zeros((nblocks, *it.shape), dtype=it.dtype)
@@ -190,153 +162,15 @@ def sample_overlap(wfs, configs, pgrad, nblocks=10, nsteps=10, tstep=0.5):
 def dist_sample_overlap(
     wfs, configs, pgrad, nblocks=10, nsteps=10, client=None, npartitions=None, **kwargs
 ):
-    if npartitions is None:
-        npartitions = sum(client.nthreads().values())
-
-    return_data = {}
-    for block in range(nblocks):
-        coord = configs.split(npartitions)
-        runs = []
-        for nodeconfigs in coord:
-            runs.append(
-                client.submit(
-                    sample_overlap_worker,
-                    wfs,
-                    nodeconfigs,
-                    pgrad,
-                    nsteps=nsteps,
-                    **kwargs
-                )
-            )
-
-        allresults = list(zip(*[r.result() for r in runs]))
-        configs.join(allresults[1])
-        confweight = np.array([len(c.configs) for c in coord], dtype=float)
-        avgweights = np.array([res["weight_final"] for res in allresults[0]])
-        avgweights *= confweight
-        avgweights /= np.sum(avgweights)
-        confweight /= np.sum(confweight)
-        block_avg = {}
-        for k in allresults[0][0].keys():
-            if k not in ["weight", "overlap", "overlap_gradient"]:
-                block_avg[k] = np.sum(
-                    [res[k] * w for res, w in zip(allresults[0], avgweights)], axis=0
-                )
-            else:
-                block_avg[k] = np.sum(
-                    [res[k] * w for res, w in zip(allresults[0], confweight)], axis=0
-                )
-
-        # Blocks stored
-        for k, it in block_avg.items():
-            if k not in return_data:
-                return_data[k] = np.zeros((nblocks, *it.shape), dtype=it.dtype)
-            return_data[k][block, ...] = it.copy()
-    return return_data, configs
+    pass
 
 
 def correlated_sample(wfs, configs, parameters, pgrad):
-    r"""
-    Given a configs sampled from the distribution
-
-    .. math:: \rho = \sum_i \Psi_i^2
-
-    Compute properties for replacing the last wave function with each of parameters
-
-    For energy
-
-    .. math:: \langle E \rangle = \left\langle \frac{H\Psi}{\Psi} \frac{|\Psi|^2}{\rho}  \right\rangle
-
-    The ratio can be computed as
-
-    .. math:: \frac{|\Psi|^2}{\rho} = \frac{1}{\sum_i e^{2(\alpha_i - \alpha}) }
-
-    Where we write
-
-    .. math:: \Psi = e^{i\theta}{e^\alpha}
-
-    We also compute
-
-    .. math:: \langle S_i \rangle = \left\langle \frac{\Psi_i^* \Psi}{\rho} \right\rangle
-
-    And
-
-    .. math:: \langle N_i \rangle = \left\langle \frac{|\Psi_i|^2}{\rho} \right\rangle
-
-    """
-    nparms = len(parameters)
-    p0 = pgrad.transform.serialize_parameters(wfs[-1].parameters)
-    wfvalues = [wf.recompute(configs) for wf in wfs]
-    phase0, log_values0 = [np.nan_to_num(np.array(x)) for x in zip(*wfvalues)]
-    log_values0 = np.real(log_values0)
-    ref = np.max(log_values0)
-    normalized_values = phase0 * np.exp(log_values0 - ref)
-    denominator = np.sum(np.exp(2 * (log_values0 - ref)), axis=0)
-    rhoprime_ = np.sum(np.exp(2 * (log_values0[:-1] - ref)), axis=0)
-
-    wt0 = 1.0 / np.sum(np.exp(-2 * (log_values0[:, np.newaxis] - log_values0)), axis=1)
-    weight = np.mean(wt0, axis=1)
-    dtype = wfs[-1].dtype
-
-    data = {
-        "total": np.zeros(nparms),
-        "weight": np.zeros(nparms),
-        "overlap": np.zeros((nparms, len(wfs)), dtype=dtype),
-        "rhoprime": np.zeros(nparms),
-    }
-    data["base_weight"] = weight
-    current_state = np.random.get_state()
-    for p, parameter in enumerate(parameters):
-        np.random.set_state(current_state)
-        wf = wfs[-1]
-        for k, it in pgrad.transform.deserialize(wf, parameter).items():
-            wf.parameters[k] = it
-        wf.recompute(configs)
-        val = wf.value()
-        dat = pgrad.enacc(configs, wf)
-
-        wt = wt0[-1] * np.exp(2 * (val[1] - log_values0[-1]))
-        normalized_val = val[0] * np.exp(val[1] - ref)
-        overlap = normalized_val * normalized_values.conj() / denominator
-        # This is the new rho with the test wave function
-        rhoprime = np.mean((rhoprime_ + np.exp(2 * (val[1] - ref))) / denominator)
-
-        data["total"][p] = np.real(np.average(dat["total"], weights=wt))
-        data["rhoprime"][p] = rhoprime
-        data["weight"][p] = np.mean(wt) / rhoprime
-        data["overlap"][p] = np.mean(overlap, axis=1) / np.sqrt(np.mean(wt) * weight)
-
-    for k, it in pgrad.transform.deserialize(wf, p0).items():
-        wfs[-1].parameters[k] = it
-    return data
+    pass
 
 
 def dist_correlated_sample(wfs, configs, *args, client, npartitions=None, **kwargs):
-    if npartitions is None:
-        npartitions = sum(client.nthreads().values())
-
-    coord = configs.split(npartitions)
-    allruns = []
-    for nodeconfigs in coord:
-        allruns.append(
-            client.submit(correlated_sample, wfs, nodeconfigs, *args, **kwargs)
-        )
-
-    allresults = [r.result() for r in allruns]
-    df = {}
-    for k in allresults[0].keys():
-        df[k] = np.array([x[k] for x in allresults])
-    confweight = np.array([len(c.configs) for c in coord], dtype=float)
-    confweight /= confweight.mean()
-    rhowt = np.einsum("i...,i->i...", df["rhoprime"], confweight)
-    wt = df["weight"] * rhowt
-    df["total"] = np.average(df["total"], weights=wt, axis=0)
-    df["overlap"] = np.average(df["overlap"], weights=confweight, axis=0)
-    df["weight"] = np.average(df["weight"], weights=rhowt, axis=0)
-
-    # df["weight"] = np.mean(df["weight"], axis=0)
-    df["rhoprime"] = np.mean(rhowt, axis=0)
-    return df
+    pass
 
 
 def renormalize(wfs, N):
@@ -374,8 +208,6 @@ def evaluate(return_data, warmup):
         error_data[k] = np.std(it[warmup:], axis=0) / np.sqrt(it[warmup:].shape[0] - 1)
     N = np.abs(avg_data["overlap"].diagonal())
     N_error = np.abs(error_data["overlap"].diagonal())
-    # Derivatives are only for the optimized wave function, so they miss
-    # an index
     N_derivative = 2 * np.real(avg_data["overlap_gradient"][-1])
     Nij = np.sqrt(np.outer(N, N))
     S = avg_data["overlap"] / Nij
@@ -496,7 +328,6 @@ def optimize_orthogonal(
      * The wave function is renormalized if its normalization deviates too far from 0.5 relative to the first wave function.
     """
 
-    # Restart
     if hdf_file is not None and os.path.isfile(hdf_file):
         with h5py.File(hdf_file, "r") as hdf:
             if "wf" in hdf.keys():
@@ -548,7 +379,6 @@ def optimize_orthogonal(
         correlated_options["client"] = client
         correlated_options["npartitions"] = npartitions
 
-    # warm up to equilibrate the configurations before running optimization
     if warmup_options is None:
         warmup_options = dict(nblocks=1, nsteps=10)
     if "tstep" not in warmup_options and "tstep" in sample_options:
@@ -563,22 +393,16 @@ def optimize_orthogonal(
         **warmup_options
     )
 
-    # One set of configurations for every wave function
     allcoords = [coords.copy() for _ in wfs[:-1]]
     dtype = wfs[-1].dtype
 
     for step in range(max_iterations):
-        # we iterate until the normalization is reasonable
-        # One could potentially save a little time here by not computing the gradients
-        # every time, but typically we don't have to renormalize if the moves are good
 
-        # Memory efficient implementation
         nwf = len(wfs)
         normalization = np.zeros(nwf - 1)
         normalization_error = np.zeros(nwf - 1)
         total_energy = 0
         total_energy_error_squared = 0
-        # energy_derivative = np.zeros(len(parameters))
         N_derivative = np.zeros(len(parameters))
         condition = np.zeros((len(parameters), len(parameters)))
         overlaps = np.zeros(nwf - 1, dtype=dtype)
@@ -667,15 +491,12 @@ def optimize_orthogonal(
                     flush=True,
                 )
 
-        # Use SR to condition the derivatives
         total_derivative, N_derivative = np.einsum(
             "ij,dj->di",
             np.linalg.inv(condition + 0.1 * np.eye(condition.shape[0])),
             [total_derivative, N_derivative],
         )
 
-        # Try to move in the projection that doesn't change the norm
-        # Here we project out the norm derivative
         if np.linalg.norm(N_derivative) > 1e-8:
             total_derivative -= (
                 np.dot(total_derivative, N_derivative)
